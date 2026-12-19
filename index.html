@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Bouquet Builder: send flowers that bloom</title>
 <meta name="description" content="Make a 3D bouquet, tuck in a note, and send it with a link.">
 <script>
@@ -37,6 +37,8 @@
   .backdrop {
     position: fixed;
     inset: 0;
+    height: 100vh;
+    height: 100lvh;          /* stays the same when a phone hides its address bar */
     z-index: -1;
     background: radial-gradient(circle at 50% 38%, var(--backdrop-light), var(--backdrop) 75%);
   }
@@ -153,19 +155,32 @@
 
   #note { position: fixed; inset: 45% 0 auto; text-align: center; padding: 0 24px; }
 
-  /* Phones and tall screens: flowers above, words below */
+  /* Phones and tall screens: flowers above, words on a card below */
   @media (max-aspect-ratio: 1/1) {
-    section { align-items: flex-end; padding-bottom: 18vh; }
-    section.right { justify-content: flex-start; }
-    .hero { padding-bottom: 20px; }
-    .about, .welcome { width: 100%; max-width: 560px; padding: 24px; }
-    .welcome { background: var(--tissue); }
-    .welcome h1 { font-size: 46px; }
-    .buttons { margin-top: 18px; }
-    .mail { --w: min(84vw, 440px); margin: 0 auto; }
+    body { font-size: 18px; }
+    section { align-items: flex-end; justify-content: center; padding: 0 16px calc(18vh + env(safe-area-inset-bottom)); }
+    section.right { justify-content: center; }
+    .hero { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+    .about, .welcome { width: 100%; max-width: 560px; padding: 22px; background: var(--tissue); }
+    .about { line-height: 1.4; }
+    .about h2 { font-size: 36px; }
+    .welcome h1 { font-size: clamp(36px, 11.4vw, 60px); margin-bottom: 0.25em; }
+    .buttons { margin-top: 16px; gap: 10px; }
+    .welcome .buttons a { flex: 1; padding: 0.8em 0.5em; text-align: center; white-space: nowrap; }
+    .mail { --w: min(86vw, 440px); }
     .mail h2 { font-size: 36px; }
-    .about { background: var(--tissue); }
-    .about h2 { font-size: 40px; }
+  }
+
+  /* A phone held sideways */
+  @media (max-height: 500px) and (min-aspect-ratio: 1/1) {
+    body { font-size: 16px; }
+    h1 { font-size: 42px; }
+    h2 { font-size: 34px; }
+    .buttons { margin-top: 14px; }
+    .mail { --w: 250px; }
+    .envelope { margin-top: 165px; }
+    .paper { font-size: 13px; line-height: 1.3; }
+    #envelope { min-height: 190vh; }
   }
 </style>
 <!-- Three.js (the 3D library) loads from the internet -->
@@ -177,7 +192,7 @@
 </script>
 </head>
 <body>
-<div class="backdrop"></div>
+<div class="backdrop" id="backdrop"></div>
 
 <!-- =============== THE WORDS: change these =============== -->
 
@@ -188,7 +203,7 @@
       <p>Make a 3D bouquet, tuck in a note, and share it with a link. It opens petal by petal on their screen.</p>
       <div class="buttons">
         <a class="go" href="builder.html">Make a bouquet</a>
-        <a class="see" href="#envelope">Open the envelope</a>
+        <a class="see" href="#envelope">See the note</a>
       </div>
     </div>
   </section>
@@ -418,7 +433,7 @@ const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
 const sun = new THREE.DirectionalLight("#fff1dc", 3.6);   // soft window light
 sun.position.set(-4.5, 9, 5.5);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.setScalar(Math.min(innerWidth, innerHeight) < 600 ? 1024 : 2048);
 Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 1, far: 22 });
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.02;
@@ -963,9 +978,126 @@ makeCutStems();
 document.body.appendChild(renderer.domElement);
 document.getElementById("note").remove();
 
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// =============== 8B. BUTTERFLIES: they fly, land on a flower, rest, and move on ===============
+
+const small = Math.min(innerWidth, innerHeight) < 600;      // a phone
+const BUTTERFLIES = small ? 5 : 8;
+// inner color, main color, dark edge, spots
+const WINGS = [
+  ["#ffc45a", "#f5780f", "#2a1208", "#fff6e6"],
+  ["#bfe9ff", "#2f7fe6", "#0d1c46", "#e9f7ff"],
+  ["#fffbe0", "#ffd83d", "#6b4a08", "#fff9d8"],
+  ["#ffe3f0", "#f277ac", "#5c1238", "#fff0f7"],
+];
+
+function wingTexture([inner, main, edge, spots]) {
+  const c = Object.assign(document.createElement("canvas"), { width: 256, height: 340 }), x = c.getContext("2d");
+  const shape = path => { x.beginPath(); x.moveTo(...path[0]); for (const p of path.slice(1)) x.bezierCurveTo(...p); x.closePath(); };
+  const front = [[2, 168], [40, 70, 120, 6, 226, 8], [262, 14, 236, 92, 196, 150], [150, 196, 60, 190, 2, 176]];
+  const back = [[2, 168], [70, 172, 168, 168, 182, 226], [190, 292, 120, 334, 78, 318], [40, 296, 14, 230, 2, 176]];
+  for (const wing of [back, front]) {
+    const g = x.createRadialGradient(4, 172, 6, 4, 172, 250);
+    g.addColorStop(0, inner); g.addColorStop(0.35, main); g.addColorStop(0.8, main); g.addColorStop(1, edge);
+    shape(wing); x.fillStyle = g; x.fill();
+    x.save(); x.clip();
+    x.strokeStyle = edge; x.lineWidth = 2.4;                // veins
+    for (let i = 0; i < 9; i++) { const a = -1.35 + i * 0.32; x.beginPath(); x.moveTo(4, 172); x.quadraticCurveTo(90 * Math.cos(a), 172 + 100 * Math.sin(a), 270 * Math.cos(a), 172 + 270 * Math.sin(a)); x.stroke(); }
+    shape(wing); x.lineWidth = 34; x.stroke();              // dark border
+    x.restore();
+  }
+  x.fillStyle = spots;                                      // pale dots along the border
+  for (const [px, py, r] of [[222, 24, 5], [232, 46, 4.5], [224, 72, 5], [210, 98, 4.5], [194, 124, 4], [172, 214, 4], [174, 240, 5], [162, 270, 4.5], [140, 294, 4], [112, 309, 4]]) { x.beginPath(); x.arc(px, py, r, 0, 7); x.fill(); }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+const wingShape = new THREE.PlaneGeometry(0.36, 0.48, 5, 1).translate(0.18, 0, 0).rotateX(Math.PI / 2);
+{ const p = wingShape.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, Math.sin(p.getX(i) / 0.36 * 2.4) * 0.025); wingShape.computeVertexNormals(); }
+const wingMats = WINGS.map(w => organic(new THREE.MeshStandardMaterial({ map: wingTexture(w), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.6 }), 0.5, false));
+const bugBody = mergeGeometries([
+  paint(new THREE.SphereGeometry(1, 10, 10).scale(0.019, 0.02, 0.13), "#2a1a14").translate(0, 0, -0.03),
+  paint(new THREE.SphereGeometry(0.024, 10, 8), "#2a1a14").translate(0, 0.004, 0.11),
+  ...[-1, 1].map(s => stalk(new THREE.CatmullRomCurve3([V(0, 0.01, 0.12), V(s * 0.03, 0.05, 0.19), V(s * 0.075, 0.065, 0.25)]), 0.0032, "#2a1a14", 6)),
+]);
+
+// Flowers a butterfly can stand on
+const perches = blooms.filter((b, i) => b.room && !FLOWERS[i]?.tour).map(b => {
+  const up = b.room.center.clone().normalize();
+  return { up, at: b.room.center.clone().addScaledVector(up, b.room.radius * 0.72), taken: false };
+});
+
+const butterflies = Array.from({ length: BUTTERFLIES }, (_, i) => {
+  const all = new THREE.Group(), left = new THREE.Group(), right = new THREE.Group(), mirror = new THREE.Group();
+  const mat = wingMats[i % wingMats.length];
+  mesh(wingShape, mat, right); mesh(wingShape, mat, left);
+  mirror.scale.x = -1; mirror.add(left);
+  all.add(right, mirror);
+  mesh(bugBody, seedMat, all);
+  all.scale.setScalar(0.78 + (i * 0.37) % 0.34);
+  bouquet.add(all);
+  return { all, left, right, beat: i * 1.7, perch: null, flight: null, rest: 0 };
+});
+
+const toCamera = V(), side = V(), ahead = V(), above = V(), facing = new THREE.Matrix4(), pose = new THREE.Quaternion();
+function pickPerch() {                      // a free flower on the side you can see
+  toCamera.copy(camera.position).applyAxisAngle(UP, -bouquet.rotation.y).normalize();
+  const free = perches.filter(p => !p.taken && p.up.dot(toCamera) > 0.35);
+  return free[Math.floor(Math.random() * free.length)] ?? perches.find(p => !p.taken);
+}
+function pointButterfly(b, forward, up, speed) {
+  side.crossVectors(up, forward).normalize();
+  above.crossVectors(forward, side).normalize();
+  pose.setFromRotationMatrix(facing.makeBasis(side, above, forward.clone().normalize()));
+  b.all.quaternion.slerp(pose, speed);
+}
+function land(b, perch) {
+  b.perch = perch; perch.taken = true; b.flight = null; b.rest = 3 + Math.random() * 6;
+  b.all.position.copy(perch.at);
+}
+function takeOff(b) {
+  const to = pickPerch(), from = b.all.position.clone();
+  if (b.perch) b.perch.taken = false;
+  to.taken = true;
+  const wander = () => V(Math.random() - 0.5, Math.random() * 0.8, Math.random() - 0.5).multiplyScalar(1.5);
+  const out = (p, r) => p.clone().normalize().multiplyScalar(r);
+  const path = new THREE.CatmullRomCurve3([from, out(from, 2.7).add(wander()), from.clone().add(to.at).normalize().multiplyScalar(3).add(wander()), out(to.at, 2.5).add(V(0, 0.35, 0)), to.at]);
+  b.perch = null;
+  b.flight = { path, to, t: 0, seconds: Math.max(3.2, path.getLength() / 1.25) };
+}
+function moveButterflies(time, delta) {
+  for (const b of butterflies) {
+    let wings;
+    if (b.flight) {
+      const f = b.flight;
+      f.t = Math.min(1, f.t + delta / f.seconds);
+      const t = f.t * f.t * (3 - 2 * f.t), air = Math.sin(Math.PI * f.t);
+      f.path.getPoint(t, b.all.position);
+      b.all.position.y += Math.sin(time * 5 + b.beat) * 0.09 * air;       // bobbing
+      b.all.position.x += Math.sin(time * 3.1 + b.beat * 2) * 0.07 * air;
+      f.path.getTangent(Math.min(t, 0.98), ahead);
+      above.copy(UP).lerp(f.to.up, smoothstep(f.t, 0.75, 1));
+      pointButterfly(b, ahead.clone().addScaledVector(above, -ahead.dot(above) * 0.7), above.clone(), Math.min(1, delta * 6));
+      wings = 0.35 + Math.sin(time * 19 + b.beat) * 0.85;
+      if (f.t === 1) land(b, f.to);
+    } else {
+      b.rest -= delta;
+      ahead.copy(UP).addScaledVector(b.perch.up, -UP.dot(b.perch.up));
+      if (ahead.lengthSq() < 0.02) ahead.set(0, 0, -1);
+      ahead.applyAxisAngle(b.perch.up, Math.sin(b.beat * 5) * 0.8);
+      pointButterfly(b, ahead.clone(), b.perch.up, Math.min(1, delta * 5));
+      wings = still ? 0.35 : 0.62 + Math.sin(time * 1.7 + b.beat) * 0.5;   // slow, resting wings
+      if (b.rest < 0 && !still) takeOff(b);
+    }
+    b.left.rotation.z = b.right.rotation.z = wings;
+  }
+}
+// They scatter when you tap the bouquet or open the envelope
+const startle = () => { if (!still) for (const b of butterflies) if (b.perch) b.rest = Math.random() * 0.5; };
+
 // =============== 9. CAMERA SHOTS: one for each section of the page ===============
 
-const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const sections = [...document.querySelectorAll("main section")];
 
 // Background color behind each flower
@@ -1008,6 +1140,7 @@ function scrollPosition() {
 
 let shot = scrollPosition(), dragTurn = 0, dragGoal = 0;
 
+let viewW = innerWidth, viewH = innerHeight;
 function aimCamera(time, delta) {
   const goal = scrollPosition();
   shot = still ? Math.round(goal) : THREE.MathUtils.damp(shot, goal, 5, delta);
@@ -1015,7 +1148,7 @@ function aimCamera(time, delta) {
 
   const i = Math.min(Math.floor(shot), SHOTS.length - 2), a = SHOTS[i], b = SHOTS[i + 1];
   const k = smoothstep(shot - i, 0.2, 0.8);   // rest on each lily, then move
-  const aspect = innerWidth / innerHeight, tall = aspect <= 1;
+  const aspect = viewW / viewH, tall = aspect <= 1;
   const reach = s => Math.max(s.distance * Math.max(1, s.fit / aspect), tall && s.distance > 10 ? (s.side ? 22 : 17) : 0);
 
   const target = a.target.clone().lerp(b.target, k);
@@ -1026,7 +1159,7 @@ function aimCamera(time, delta) {
   // slide the picture so the flowers sit beside (or above) the words
   const side = lerp(a.side, b.side, k), away = lerp(Math.abs(a.side), Math.abs(b.side), k);
   const x = tall ? 0 : side * 0.23, y = tall ? lerp(0, -0.2, away) : 0;
-  camera.setViewOffset(innerWidth, innerHeight, -x * innerWidth, -y * innerHeight, innerWidth, innerHeight);
+  camera.setViewOffset(viewW, viewH, -x * viewW, -y * viewH, viewW, viewH);
 
   // blend the background from one flower's color to the next
   backdrop.copy(a.color).lerp(b.color, k);
@@ -1039,28 +1172,35 @@ function aimCamera(time, delta) {
 
 // Drag left and right to turn the bouquet; it turns back when you scroll
 const canvas = renderer.domElement;
-let lastX = null;
-canvas.addEventListener("pointerdown", e => { lastX = e.clientX; canvas.setPointerCapture(e.pointerId); });
+let lastX = null, dragged = 0;
+canvas.addEventListener("pointerdown", e => { lastX = e.clientX; dragged = 0; canvas.setPointerCapture(e.pointerId); });
 canvas.addEventListener("pointermove", e => {
   if (lastX === null) return;
   dragGoal += (e.clientX - lastX) * 0.008;
+  dragged += Math.abs(e.clientX - lastX);
   lastX = e.clientX;
 });
 for (const end of ["pointerup", "pointercancel"]) canvas.addEventListener(end, () => { lastX = null; });
+canvas.addEventListener("pointerup", () => { if (dragged < 8) startle(); });
 addEventListener("scroll", () => { if (lastX === null) dragGoal = 0; }, { passive: true });
 
 // =============== 10. ANIMATION ===============
 
 const clock = new THREE.Clock();
-let bloomStart = 0, frames = 0, time = 0;
+let bloomStart = 0, frames = 0, time = 0, slow = 0;
 
 function resize() {
-  renderer.setSize(innerWidth, innerHeight);
-  camera.aspect = innerWidth / innerHeight;
+  const w = innerWidth, h = document.getElementById("backdrop").clientHeight;
+  if (w === viewW && h === viewH && frames) return;   // nothing really changed
+  viewW = w; viewH = h;
+  renderer.setSize(w, h);
+  camera.aspect = w / h;
   camera.updateProjectionMatrix();
 }
 resize();
 addEventListener("resize", resize);
+aimCamera(0, 1);
+butterflies.forEach(b => land(b, pickPerch()));
 
 // Tap the envelope: the note comes out and the bouquet blooms again
 const mail = document.getElementById("mail"), envelope = document.getElementById("open");
@@ -1068,12 +1208,14 @@ envelope.addEventListener("click", () => {
   const opened = mail.classList.toggle("open");
   envelope.setAttribute("aria-expanded", opened);
   envelope.querySelector("h2").textContent = opened ? "Tap to close" : "Tap to open";
-  if (opened) bloomStart = time + 0.4;
+  if (opened) { bloomStart = time + 0.4; startle(); }
 });
 
 renderer.setAnimationLoop(() => {
   const delta = Math.min(clock.getDelta(), 0.1);
   time += delta;
+  slow = frames > 20 && delta > 0.04 ? slow + 1 : Math.max(0, slow - 1);
+  if (slow > 30 && renderer.getPixelRatio() > 1) renderer.setPixelRatio(1);   // fewer pixels on slower phones
   if (frames++ < 3) bloomStart = time;        // wait for the first frames to load
   for (const { petals, center, delay } of blooms) {
     const k = still ? 1 : THREE.MathUtils.clamp((time - bloomStart - delay) / SETTINGS.bloomSeconds, 0, 1);
@@ -1082,6 +1224,7 @@ renderer.setAnimationLoop(() => {
     center.scale.set(lerp(0.3, 1, eased), lerp(0.75, 1, eased), lerp(0.3, 1, eased));
   }
   aimCamera(time, delta);
+  moveButterflies(time, delta);
   renderer.render(scene, camera);
 });
 </script>
