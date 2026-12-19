@@ -1,0 +1,1487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bouquet builder</title>
+<meta name="description" content="Pick flowers, paper and ribbon, write a note, and send a 3D bouquet that blooms.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;700&family=Elsie&display=swap">
+<style>
+  :root {
+    --backdrop: #a3b7cf;
+    --backdrop-light: #d2dce8;
+    --wine: #420a22;
+    --ribbon: #8f1f3f;
+    --tissue: #f8f1ee;
+    --line: #dccbc8;
+    --display: "Elsie", Georgia, serif;
+    --body: "Alegreya Sans", system-ui, sans-serif;
+  }
+
+  * { margin: 0; box-sizing: border-box; }
+  [hidden] { display: none !important; }
+
+  body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 430px;
+    height: 100vh;
+    height: 100dvh;
+    color: var(--wine);
+    background: var(--tissue);
+    font: 400 18px/1.4 var(--body);
+  }
+
+  /* ---------- The bouquet ---------- */
+  .stage {
+    position: relative;
+    overflow: hidden;
+    background: radial-gradient(circle at 50% 38%, var(--backdrop-light), var(--backdrop) 75%);
+  }
+  .stage canvas { position: absolute; inset: 0; display: block; cursor: grab; touch-action: pan-y; }
+  .stage canvas:active { cursor: grabbing; }
+  .hint { position: absolute; inset: auto 24px 22px; pointer-events: none; }
+  #loading, #empty { position: absolute; inset: 44% 24px auto; text-align: center; pointer-events: none; }
+  #empty { font: 400 34px/1.15 var(--display); }
+
+  /* ---------- The order slip ---------- */
+  .panel { overflow-y: auto; padding: 28px 28px 40px; }
+  h1 { font: 400 46px/1 var(--display); letter-spacing: -0.02em; margin-bottom: 8px; }
+  h2 { font: 400 27px/1.1 var(--display); margin: 32px 0 8px; }
+
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+  .choices { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; }
+
+  button { font: inherit; color: inherit; cursor: pointer; }
+  button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 3px solid var(--ribbon); outline-offset: 2px; }
+  button:disabled { opacity: 0.35; cursor: not-allowed; }
+
+  .flower { width: 46px; height: 46px; padding: 3px; border: 0; background: none; border-radius: 50%; }
+  .flower:hover:enabled { background: #ecdcd9; }
+  .flower:active:enabled svg { transform: scale(0.85); }
+  .flower svg { display: block; width: 100%; height: 100%; }
+
+  .swatch { width: 38px; height: 38px; padding: 0; border: 4px solid var(--tissue); border-radius: 50%; background: var(--color); box-shadow: 0 0 0 1px #bfa9a7; margin: 2px; }
+  .swatch[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--wine); }
+  .swatch.none { background: linear-gradient(135deg, #fff 47%, #b3314f 47% 53%, #fff 53%); }
+
+  #list { list-style: none; padding: 0; }
+  #list li { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); padding: 3px 0; }
+  #list svg { width: 30px; height: 30px; flex: none; }
+  #list span { flex: 1; }
+  .step { width: 40px; height: 40px; border: 0; border-radius: 50%; background: none; font-size: 26px; line-height: 1; }
+  .step:hover { background: #ecdcd9; }
+
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .plain, .main { padding: 10px 16px; border: 1px solid var(--wine); background: none; }
+  .plain:hover:enabled { background: #ecdcd9; }
+  .main { background: var(--ribbon); border-color: var(--ribbon); color: var(--tissue); font-weight: 700; }
+  .main:hover:enabled { background: var(--wine); }
+
+  label { display: block; margin: 10px 0 4px; }
+  textarea, input[type="text"] { width: 100%; padding: 10px 12px; border: 1px solid #a98f90; background: #fff; color: inherit; font: inherit; border-radius: 0; }
+  textarea { height: 96px; resize: vertical; }
+  #linkBox { margin-top: 12px; }
+  #status { min-height: 1.4em; margin-top: 10px; }
+
+  /* ---------- What the other person sees ---------- */
+  body.gift { grid-template-columns: 1fr; }
+  body.gift .panel, body.gift .hint { display: none; }
+  .card {
+    position: absolute;
+    left: clamp(20px, 6vw, 90px);
+    top: 50%;
+    transform: translateY(-50%);
+    width: min(32vw, 400px);
+    max-height: 80%;
+    overflow-y: auto;
+    padding: 32px;
+    background: var(--tissue);
+    border-bottom: 10px solid var(--ribbon);
+  }
+  .card h2 { font-size: 40px; margin: 0 0 14px; }
+  .card p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 21px; }
+  .card .from { font: 400 25px/1.2 var(--display); margin-top: 18px; }
+
+  @media (max-width: 860px) {
+    body { display: block; height: auto; }
+    .stage { position: sticky; top: 0; height: 46vh; height: 46svh; z-index: 1; }
+    .hint { inset: auto 16px 8px; font-size: 16px; }
+    .panel { padding: 22px 18px 48px; }
+    h1 { font-size: 38px; }
+    body.gift .stage { height: 100vh; height: 100dvh; }
+    .card { left: 16px; right: 16px; width: auto; top: auto; bottom: 16px; transform: none; max-height: 44%; padding: 20px; }
+    .card h2 { font-size: 30px; margin-bottom: 8px; }
+    .card p { font-size: 18px; }
+  }
+</style>
+<!-- Three.js (the 3D library) loads from the internet -->
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div class="stage" id="stage">
+  <p id="loading">Gathering the flowers…</p>
+  <p id="empty" hidden>Pick a flower to start</p>
+  <p class="hint">Drag to turn. Tap a flower to take it out.</p>
+  <div class="card" id="card" hidden>
+    <h2 id="cardTitle">A bouquet for you</h2>
+    <p id="cardNote"></p>
+    <p id="cardFrom" class="from"></p>
+    <div class="actions">
+      <button class="plain" id="cardBloom" type="button">Bloom again</button>
+      <button class="main" id="makeOwn" type="button">Make your own</button>
+    </div>
+  </div>
+</div>
+
+<main class="panel" id="panel">
+  <h1>Make a bouquet</h1>
+  <p>Tap a flower to add it.</p>
+
+  <h2>Flowers</h2>
+  <div id="flowers"></div>
+  <h2>Little extras</h2>
+  <div id="extras"></div>
+
+  <h2>In your bouquet</h2>
+  <p id="count"></p>
+  <ul id="list"></ul>
+  <div class="actions">
+    <button class="main" id="fuller" type="button">Make it fuller</button>
+    <button class="plain" id="undo" type="button">Undo</button>
+    <button class="plain" id="mix" type="button">Rearrange</button>
+    <button class="plain" id="surprise" type="button">Surprise me</button>
+    <button class="plain" id="clear" type="button">Start over</button>
+  </div>
+
+  <h2>Wrapping</h2>
+  <div class="row"><span>Paper</span><div class="choices" id="paper"></div></div>
+  <div class="row"><span>Ribbon</span><div class="choices" id="ribbon"></div></div>
+  <div class="row"><span>Background</span><div class="choices" id="backdrop"></div></div>
+
+  <h2>Your note</h2>
+  <label for="note">Message</label>
+  <textarea id="note" maxlength="240"></textarea>
+  <label for="from">From</label>
+  <input id="from" type="text" maxlength="40" autocomplete="off">
+
+  <h2>Send it</h2>
+  <div class="actions">
+    <button class="main" id="share" type="button">Copy link</button>
+    <button class="plain" id="preview" type="button">Preview</button>
+    <button class="plain" id="save" type="button">Save picture</button>
+    <button class="plain" id="bloom" type="button">Bloom again</button>
+  </div>
+  <input id="linkBox" type="text" readonly hidden aria-label="Link to your bouquet">
+  <p id="status" role="status"></p>
+</main>
+
+<script type="module" onerror="document.getElementById('loading').textContent='The flowers need an internet connection. Connect, then reload this page.'">
+import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+
+// =============== 1. THE FLOWER SHOP: change or add colors here ===============
+
+// Each color is: name, deep inside the flower, main color, petal edge.
+// Shared links remember a color by its place in the list, so add new ones at the end.
+const SHOP = {
+  rose:      { name: "Rose", group: "flowers", colors: [
+    ["Red", "#5c0012", "#a3041b", "#c4142c"], ["Blush", "#f29a8c", "#ffb3ae", "#ffddd6"], ["Peach", "#ea5a2c", "#ff7946", "#ffab82"],
+    ["Cream", "#eda62a", "#ffe39c", "#fff2cc"], ["Coral", "#d42a08", "#ff5526", "#ff8a5c"]] },
+  tulip:     { name: "Tulip", group: "flowers", colors: [
+    ["Pink", "#f6d9a8", "#ff86ae", "#ffbdd2"], ["Red", "#f2b01e", "#cf1224", "#ee3b3b"], ["Yellow", "#e8b820", "#ffd21f", "#fff08a"],
+    ["Purple", "#e9d9c0", "#7b3fb0", "#a874d8"], ["White", "#dfe6b4", "#fff8ea", "#ffffff"]] },
+  peony:     { name: "Peony", group: "flowers", colors: [
+    ["Pink", "#d81f5c", "#ff6f96", "#ff9db4"], ["Blush", "#f08a94", "#ffc2c6", "#ffe6e4"], ["White", "#f2d9a0", "#fff6ea", "#ffffff"], ["Wine", "#4a0620", "#8f1440", "#b93862"]] },
+  carnation: { name: "Carnation", group: "flowers", colors: [
+    ["Pink", "#d93a78", "#f765a0", "#ffb0cf"], ["Red", "#7a0010", "#c90d24", "#ea3b48"], ["White", "#e8ecc8", "#ffffff", "#ffffff"], ["Lilac", "#7c4bb0", "#b58ae0", "#e0c8fa"]] },
+  daisy:     { name: "Daisy", group: "flowers", colors: [
+    ["White", "#eef0d0", "#ffffff", "#ffffff"], ["Pink", "#ffe1ec", "#ff8dbb", "#ffb5d3"], ["Yellow", "#f2a500", "#ffd11a", "#ffe569"]] },
+  sunflower: { name: "Sunflower", group: "flowers", colors: [
+    ["Gold", "#e57a00", "#ffb300", "#ffd23a"], ["Rust", "#4d0f05", "#a5330c", "#e0842a"]] },
+  marigold:  { name: "Marigold", group: "flowers", colors: [
+    ["Orange", "#d94a00", "#ff8200", "#ffab2e"], ["Yellow", "#e09a00", "#ffc800", "#ffe45c"]] },
+
+  scabiosa:  { name: "Scabiosa", group: "extras", small: true, colors: [
+    ["Lavender", "#9a86d6", "#b9a6ee", "#ddd2ff"], ["White", "#e6e6f2", "#ffffff", "#ffffff"]] },
+  wax:       { name: "Waxflower", group: "extras", small: true, colors: [
+    ["Magenta", "#8e1a6e", "#e04fae", "#f58fd0"], ["White", "#d9a4c0", "#fff4f8", "#ffffff"]] },
+  orchid:     { name: "Yellow orchid", group: "extras", spray: true, colors: [["", "#d9a400", "#ffd400", "#ffe14d"]] },
+  delphinium: { name: "Blue delphinium", group: "extras", spray: true, colors: [["", "#3f6fc8", "#5d8fe8", "#8fb4f7"]] },
+  astilbe:    { name: "White astilbe", group: "extras", spray: true, colors: [["", "#c3cc9a", "#fbf6e2", "#ffffff"]] },
+  eucalyptus: { name: "Eucalyptus", group: "extras", spray: true, colors: [["", "#5f8477", "#7fa396", "#96b5a6"]] },
+
+  // Shared links also remember flowers by their place here, so add new ones below
+  lily:      { name: "Lily", group: "flowers", colors: [
+    ["Pink", "#a80f4c", "#e8558f", "#ffe3ec"], ["White", "#dfe6a8", "#fffaf0", "#ffffff"], ["Orange", "#b83a00", "#ff7a1a", "#ffa54a"], ["Yellow", "#d99a00", "#ffcf2e", "#ffe983"]] },
+  hydrangea: { name: "Hydrangea", group: "flowers", colors: [
+    ["Blue", "#e4ecff", "#6f96f0", "#5b80e0"], ["Pink", "#fff0e0", "#ff92bd", "#f273a8"], ["Purple", "#efe2ff", "#a078e0", "#8a5fd0"], ["White", "#f2f6d8", "#ffffff", "#f4f8e6"]] },
+  anemone:   { name: "Anemone", group: "flowers", colors: [
+    ["Purple", "#efe6ff", "#6a35c4", "#8a5be0"], ["Red", "#ffe9dc", "#cf1428", "#ea3a44"], ["White", "#f0ecf6", "#ffffff", "#ffffff"], ["Blue", "#e6ecff", "#3558c8", "#5f84e8"]] },
+  lotus:     { name: "Lotus", group: "flowers", colors: [
+    ["Pink", "#ffeeb8", "#ff9cc2", "#f04a8e"], ["White", "#f3efb4", "#fffdf6", "#ffffff"]] },
+  hibiscus:  { name: "Hibiscus", group: "flowers", colors: [
+    ["Red", "#4f0010", "#d4101f", "#f0353a"], ["Pink", "#a00f3c", "#ff7fa8", "#ffb3cb"], ["Yellow", "#b81c20", "#ffc928", "#ffe06a"], ["Orange", "#a3140f", "#ff7326", "#ffa052"]] },
+  lavender:  { name: "Lavender", group: "extras", spray: true, colors: [["", "#5b3f9c", "#8f6fd0", "#b79cec"]] },
+  breath:    { name: "Baby's breath", group: "extras", spray: true, colors: [["", "#cdd3b4", "#ffffff", "#ffffff"]] },
+};
+const PAPERS = [["No paper", null], ["Brown", "#c99f70"], ["Lilac", "#d6c9de"], ["White", "#f6f1ea"], ["Pink", "#f3b9c4"], ["Sage", "#b5c4a1"]];
+const RIBBONS = [["Cream", "#f1e3cf"], ["Wine", "#8f1f3f"], ["Copper", "#d07c68"], ["Blue", "#5f83b8"], ["Green", "#4f7048"]];
+const BACKDROPS = [["Blue", "#a3b7cf"], ["Sage", "#a9c09c"], ["Pink", "#e2a5ae"], ["Yellow", "#ecca7c"], ["Lilac", "#c3add8"], ["Mint", "#97c2ba"]];
+
+const MOST_FLOWERS = 60, MOST_EXTRAS = 60;
+const SETTINGS = { bloomSeconds: 3 };
+
+// =============== 2. HELPERS ===============
+
+let seed = 11;
+const rand = (a = 0, b = 1) => {            // repeatable random numbers
+  seed = (seed * 16807) % 2147483647;
+  return a + (b - a) * (seed / 2147483647);
+};
+const { lerp, smoothstep, degToRad: rad } = THREE.MathUtils;
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const UP = V(0, 1, 0);
+const TIE = V(0, -1.5, 0);                 // where the ribbon goes
+let GROUND = -3.35;
+
+function direction(down, around) {
+  return V(Math.sin(rad(down)) * Math.sin(rad(around)), Math.cos(rad(down)), Math.sin(rad(down)) * Math.cos(rad(around)));
+}
+
+// Build a smooth surface from a function (u, v from 0 to 1) => point
+function surface(fn, nu, nv) {
+  const pos = [], uv = [], index = [];
+  for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+    const p = fn(i / nu, j / nv);
+    pos.push(p.x, p.y, p.z);
+    uv.push(i / nu, j / nv);
+    if (i < nu && j < nv) {
+      const a = j * (nu + 1) + i, b = a + 1, c = a + nu + 1, d = c + 1;
+      index.push(a, b, d, a, d, c);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}
+
+// =============== 3. SCENE, CAMERA, LIGHT ===============
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+renderer.domElement.setAttribute("role", "img");
+renderer.domElement.setAttribute("aria-label", "Your bouquet");
+
+const scene = new THREE.Scene();
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.42;
+
+const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
+
+const sun = new THREE.DirectionalLight("#fff1dc", 3.6);   // soft window light
+sun.position.set(-4.5, 9, 5.5);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 1, far: 22 });
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.02;
+sun.shadow.radius = 4;
+scene.add(sun);
+const rim = new THREE.DirectionalLight("#dfe8ff", 1.2);
+rim.position.set(6, 4, -6);
+scene.add(rim);
+
+const ground = new THREE.Mesh(new THREE.CircleGeometry(40, 48),
+  new THREE.ShadowMaterial({ opacity: 0.38 }));
+ground.rotation.x = -Math.PI / 2;
+ground.position.y = GROUND;
+ground.receiveShadow = true;
+scene.add(ground);
+
+const bouquet = new THREE.Group();
+scene.add(bouquet);
+
+function mesh(geometry, material, parent = bouquet) {
+  const m = new THREE.Mesh(geometry, material);
+  m.castShadow = m.receiveShadow = true;
+  parent.add(m);
+  return m;
+}
+
+// Makes a material look more like living plant tissue:
+//  - light glows through thin petals from behind
+//  - everything gets darker deep inside the bouquet
+const sunDir = { value: sun.position.clone().normalize() };
+function organic(material, glow = 0.35, depth = true) {
+  material.onBeforeCompile = shader => {
+    shader.uniforms.sunDir = sunDir;
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vWorld;")
+      .replace("#include <project_vertex>", `#include <project_vertex>
+        vec4 wp = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          wp = instanceMatrix * wp;
+        #endif
+        vWorld = (modelMatrix * wp).xyz;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vWorld;\nuniform vec3 sunDir;")
+      .replace("#include <color_fragment>", `#include <color_fragment>
+        float inside = ${depth ? "smoothstep(0.9, 1.85, length(vWorld * vec3(1.0, 0.95, 1.0)))" : "1.0"};
+        diffuseColor.rgb *= mix(vec3(0.16, 0.13, 0.13), vec3(1.0), inside);`)
+      .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+        float back = max(dot(-normal, (viewMatrix * vec4(sunDir, 0.0)).xyz), 0.0);
+        totalEmissiveRadiance += diffuseColor.rgb * diffuseColor.rgb * back * ${glow.toFixed(2)};`);
+  };
+  material.customProgramCacheKey = () => `organic${glow}${depth}`;
+  return material;
+}
+
+// =============== 4. FLOWER PETALS ===============
+
+function petalTexture({ base, mid, tip }) {
+  const c = Object.assign(document.createElement("canvas"), { width: 256, height: 512 }), x = c.getContext("2d");
+  const g = x.createLinearGradient(0, 512, 0, 0);
+  g.addColorStop(0, base); g.addColorStop(0.14, base); g.addColorStop(0.5, mid); g.addColorStop(0.85, mid); g.addColorStop(1, tip);
+  x.fillStyle = g; x.fillRect(0, 0, 256, 512);
+  for (let i = 0; i < 60; i++) {            // veins fanning out from the base
+    const end = rand(-40, 296);
+    x.strokeStyle = i % 2 ? "rgba(255,255,255,.10)" : "rgba(70,0,20,.07)";
+    x.lineWidth = rand(0.8, 2.4);
+    x.beginPath(); x.moveTo(128 + (end - 128) * 0.35, 512); x.quadraticCurveTo(end, 260, end, 0); x.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+// A petal with a rounded tip. `from` and `to` are its angle at the base and
+// tip: 0 points straight up, 90 is flat, above 90 curls back.
+function softPetal({ length, width, from, to, power = 1.2, start = 0.03, cup = 0.4, ruffle = 0.02, pointed = false, phase = 0 }, nu = 12, nv = 16) {
+  const steps = 60, spine = [];
+  let x = start, y = 0;
+  for (let j = 0; j <= steps; j++) {
+    const phi = rad(lerp(from, to, Math.pow(j / steps, power)));
+    spine.push({ x, y, phi });
+    x += Math.sin(phi) * length / steps;
+    y += Math.cos(phi) * length / steps;
+  }
+  return surface((u, q) => {
+    const t = Math.sin(q * Math.PI / 2), v = u * 2 - 1, s = spine[Math.round(t * steps)];
+    const w = width * (pointed ? Math.pow(Math.sin(Math.PI * Math.pow(t, 0.8)), 0.8) : Math.pow(t, 0.5) * Math.sqrt(1 - Math.pow(t, 5))) + Math.min(0.03, width * 0.3) * (1 - t);
+    const lift = cup * v * v * w
+      + ruffle * v * v * Math.sin(t * 11 + phase + v * 3) * t
+      + ruffle * 0.8 * Math.sin(v * 6 + phase) * Math.pow(t, 5);
+    return V(s.x - Math.cos(s.phi) * lift, s.y + Math.sin(s.phi) * lift, -v * w);
+  }, nu, nv);
+}
+
+// Joins many petals into one flower. Each part has an open and a closed shape.
+function joinPetals(parts) {
+  for (const { open, tint = tone(1), dark = 0.5 } of parts) {
+    const uv = open.attributes.uv, colors = [];
+    for (let i = 0; i < uv.count; i++) {
+      const k = lerp(dark, 1, smoothstep(uv.getY(i), 0, 0.75));
+      colors.push(tint.r * k, tint.g * k, tint.b * k);
+    }
+    open.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  }
+  const flower = mergeGeometries(parts.map(p => p.open)), bud = mergeGeometries(parts.map(p => p.closed));
+  flower.morphAttributes.position = [bud.attributes.position];
+  flower.morphAttributes.normal = [bud.attributes.normal];
+  return flower;
+}
+const tone = k => new THREE.Color(k, k, k);
+
+// A rose petal wraps around the middle of the flower, like a curved wall
+function rosePetal({ length, wrap, from, to, power, start, phase, roll = 0, point = 0.3 }) {
+  const steps = 60, spine = [];
+  let x = start, y = 0;
+  for (let j = 0; j <= steps; j++) {
+    const phi = rad(lerp(from, to, Math.pow(j / steps, power)));
+    spine.push({ x, y, phi });
+    x = Math.max(0.012, x + Math.sin(phi) * length / steps);
+    y += Math.cos(phi) * length / steps;
+  }
+  return surface((u, q) => {
+    const v = u * 2 - 1, a = Math.abs(v);
+    const t = q * (1 - point * Math.pow(a, point > 0.4 ? 1.7 : 2.6)), s = spine[Math.round(t * steps)];     // rounded top edge
+    const angle = v * wrap * (0.5 + 0.5 * Math.sqrt(q)) * (1 - 0.12 * Math.pow(q, 4));
+    const curl = roll * Math.pow(q, 3) * (0.5 + 0.5 * a + 0.22 * Math.sin(v * 4 + phase));  // the rim rolls outward
+    const r = s.x * (1 + 0.1 * v) + curl;                    // one side tucks under the next petal
+    return V(Math.cos(angle) * r, s.y - curl * 0.55, -Math.sin(angle) * r);
+  }, 18, 18);
+}
+
+function roseGeometry() {
+  const parts = [], n = 27;
+  for (let i = 0; i < n; i++) {             // one long spiral, opening outward
+    const k = i / (n - 1), turn = i * 2.4 + rand(-0.1, 0.1), phase = rand(0, 6);
+    const open = rosePetal({ phase, length: lerp(0.5, 0.64, k), wrap: lerp(1.9, 0.78, Math.pow(k, 0.6)), start: lerp(0.02, 0.07, k),
+      from: lerp(3, 34, k), to: lerp(-3, 84, Math.pow(k, 1.5)) + rand(-4, 4), power: lerp(1, 1.8, k), roll: lerp(0.02, 0.09, k) });
+    const closed = rosePetal({ phase, length: 0.54, wrap: 1.25, start: 0.04,
+      from: lerp(6, 34, k), to: lerp(-8, -40, k), power: 1.1 });
+    parts.push({ open: open.rotateY(turn), closed: closed.rotateY(turn), tint: tone(lerp(0.8, 1, k)), dark: 0.3 });
+  }
+  return joinPetals(parts);
+}
+
+// A fan-shaped petal with a zigzag, frilly edge, for carnations and marigolds
+function frillPetal({ length, width, from, to, start = 0.02, power = 1.2, waves = 10, frill = 0.04, zigzag = 0.12, cup = 0.3, phase = 0 }, nu = 20, nv = 8) {
+  const steps = 40, spine = [];
+  let x = start, y = 0;
+  for (let j = 0; j <= steps; j++) {
+    const phi = rad(lerp(from, to, Math.pow(j / steps, power)));
+    spine.push({ x, y, phi });
+    x += Math.sin(phi) * length / steps;
+    y += Math.cos(phi) * length / steps;
+  }
+  return surface((u, q) => {
+    const v = u * 2 - 1, saw = Math.round(u * nu) % 2;
+    const t = q * (1 - 0.24 * Math.pow(Math.abs(v), 2.4) - zigzag * saw * Math.pow(q, 5)), s = spine[Math.round(t * steps)];
+    const lift = cup * v * v * width * q + frill * Math.pow(q, 2.5) * Math.sin(v * waves + phase);
+    return V(s.x - Math.cos(s.phi) * lift, s.y + Math.sin(s.phi) * lift, -v * width * Math.pow(q, 0.75));
+  }, nu, nv);
+}
+
+function carnationGeometry(scale = 1) {
+  const parts = [];
+  [ { n: 10, length: 0.6,  from: 42, to: 92 },
+    { n: 10, length: 0.6,  from: 32, to: 68 },
+    { n: 10, length: 0.58, from: 22, to: 44 },
+    { n: 9,  length: 0.55, from: 12, to: 24 },
+    { n: 7,  length: 0.52, from: 3,  to: 6 },
+  ].forEach((ring, r) => {
+    for (let i = 0; i < ring.n; i++) {
+      const turn = (i + r * 0.37) / ring.n * Math.PI * 2 + rand(-0.15, 0.15), phase = rand(0, 6), width = rand(0.21, 0.26);
+      const open = frillPetal({ phase, width, length: ring.length * rand(0.94, 1.06), from: ring.from, to: ring.to + rand(-8, 8), frill: 0.05 });
+      const closed = frillPetal({ phase, width: 0.14, length: 0.46, from: 26 - r * 5, to: -22 + r * 4, frill: 0.012, cup: 0.8 });
+      parts.push({ open: open.rotateY(turn), closed: closed.rotateY(turn), tint: tone(1 - r * 0.03), dark: 0.36 });
+    }
+  });
+  return joinPetals(parts);
+}
+
+function tulipGeometry() {
+  const parts = [];
+  for (let i = 0; i < 6; i++) {
+    const inner = i % 2, turn = i * Math.PI / 3 + rand(-0.05, 0.05), phase = rand(0, 6);
+    const shape = { phase, length: 0.98, wrap: 1.02, start: 0.04, power: 0.8, point: 0.5 };
+    const open = rosePetal({ ...shape, from: inner ? 58 : 64, to: inner ? -24 : -15, roll: inner ? 0 : 0.03 });
+    const closed = rosePetal({ ...shape, length: 0.86, from: 42, to: -34 });
+    parts.push({ open: open.rotateY(turn), closed: closed.rotateY(turn), tint: tone(inner ? 0.9 : 1), dark: 0.75 });
+  }
+  return joinPetals(parts);
+}
+
+function bigDaisyGeometry() {
+  const parts = [], n = 13;
+  for (let i = 0; i < n + 8; i++) {
+    const outer = i < n, turn = outer ? i / n * Math.PI * 2 : (i - n + 0.3) / 8 * Math.PI * 2;
+    const shared = { width: rand(0.1, 0.125), phase: rand(0, 6), start: 0.13 };
+    const open = softPetal({ ...shared, length: rand(0.5, 0.58), from: outer ? 72 : 62, to: rand(84, 108), cup: 0.4, ruffle: 0.014 }, 8, 12);
+    const closed = softPetal({ ...shared, length: 0.46, from: 14, to: -55, cup: 0.5, ruffle: 0 }, 8, 12);
+    parts.push({ open: open.rotateY(turn + rand(-0.07, 0.07)), closed: closed.rotateY(turn), tint: tone(outer ? 0.93 : 1), dark: 0.8 });
+  }
+  return joinPetals(parts);
+}
+
+function scabiosaGeometry() {               // ruffled skirt around a pincushion
+  const parts = [];
+  for (let i = 0; i < 19; i++) {
+    const outer = i < 11, turn = outer ? i / 11 * Math.PI * 2 : i / 8 * Math.PI * 2, phase = rand(0, 6);
+    const open = frillPetal({ phase, width: outer ? 0.14 : 0.1, length: outer ? 0.44 : 0.3, from: 66, to: outer ? 92 : 74, frill: 0.03, waves: 8, start: 0.06 }, 14, 7);
+    const closed = frillPetal({ phase, width: 0.08, length: 0.3, from: 20, to: -30, frill: 0.005, start: 0.06 }, 14, 7);
+    parts.push({ open: open.rotateY(turn), closed: closed.rotateY(turn), tint: tone(outer ? 0.95 : 1), dark: 0.7 });
+  }
+  return joinPetals(parts);
+}
+
+function waxGeometry() {                    // a cluster of tiny five-petal flowers
+  const parts = [];
+  for (let f = 0; f < 7; f++) {
+    const spot = V(f ? Math.cos(f * 1.05) * 0.17 : 0, rand(0, 0.1), f ? Math.sin(f * 1.05) * 0.17 : 0);
+    for (let i = 0; i < 5; i++) {
+      const petal = { width: 0.042, length: 0.09, start: 0.01, cup: 0.4, ruffle: 0 }, turn = i * 1.2566 + f;
+      const put = g => g.rotateY(turn).translate(spot.x, spot.y, spot.z);
+      parts.push({ open: put(softPetal({ ...petal, from: 50, to: 85 }, 4, 5)), closed: put(softPetal({ ...petal, length: 0.06, from: 10, to: -20 }, 4, 5)),
+        tint: tone(rand(0.85, 1.1)), dark: 0.6 });
+    }
+  }
+  return joinPetals(parts);
+}
+
+function peonyGeometry() {
+  const parts = [];
+  [ { n: 8,  length: 0.8,  width: 0.35, from: 40, to: 98 },
+    { n: 9,  length: 0.76, width: 0.32, from: 30, to: 74 },
+    { n: 10, length: 0.7,  width: 0.28, from: 22, to: 48 },
+    { n: 11, length: 0.62, width: 0.23, from: 16, to: 24 },
+    { n: 11, length: 0.54, width: 0.18, from: 10, to: 2 },
+    { n: 8,  length: 0.46, width: 0.14, from: 4,  to: -14 },
+  ].forEach((ring, r) => {
+    for (let i = 0; i < ring.n; i++) {
+      const shared = { width: ring.width * rand(0.9, 1.12), phase: rand(0, 6) }, turn = (i + r * 0.45) / ring.n * Math.PI * 2 + rand(-0.1, 0.1);
+      const open = softPetal({ ...shared, length: ring.length * rand(0.95, 1.05), from: ring.from, to: ring.to + rand(-7, 7), cup: 0.6, ruffle: 0.03 }, 12, 14);
+      const closed = softPetal({ ...shared, length: 0.56, from: 46 - r * 6, to: -62 + r * 6, cup: 0.9, ruffle: 0.004 }, 12, 14);
+      parts.push({ open: open.rotateY(turn), closed: closed.rotateY(turn), tint: tone(1 - r * 0.035), dark: 0.42 });
+    }
+  });
+  return joinPetals(parts);
+}
+
+function sunflowerGeometry() {
+  const parts = [], n = 21;
+  for (let i = 0; i < n * 2; i++) {
+    const outer = i < n, turn = (i + (outer ? 0 : 0.5)) / n * Math.PI * 2 + rand(-0.06, 0.06);
+    const shared = { width: rand(0.085, 0.11), phase: rand(0, 6), pointed: true, start: 0.3, cup: 0.5 };
+    const open = softPetal({ ...shared, length: rand(0.46, 0.54), from: outer ? 80 : 62, to: rand(82, 112), ruffle: 0.01 }, 6, 12);
+    const closed = softPetal({ ...shared, length: outer ? 0.66 : 0.6, from: outer ? 14 : 2, to: -88, power: 0.9, ruffle: 0 }, 6, 12);
+    parts.push({ open: open.rotateY(turn), closed: closed.rotateY(turn), tint: tone(outer ? 0.86 : 1), dark: 0.65 });
+  }
+  return joinPetals(parts);
+}
+
+function lilyGeometry() {
+  const parts = [];
+  for (let i = 0; i < 6; i++) {
+    const inner = i % 2, turn = i * Math.PI / 3 + rand(-0.05, 0.05);
+    const shared = { width: inner ? 0.225 : 0.155, phase: rand(0, 6), pointed: true };
+    const open = softPetal({ ...shared, length: 0.98, from: inner ? 14 : 20, to: rand(122, 142), cup: 0.5, ruffle: inner ? 0.035 : 0.014 }, 12, 22);
+    const closed = softPetal({ ...shared, length: 0.9, from: 20, to: -22, cup: 0.9, ruffle: 0 }, 12, 22);
+    parts.push({ open: open.rotateY(turn), closed: closed.rotateY(turn), tint: tone(inner ? 1 : 0.93), dark: 0.65 });
+  }
+  return joinPetals(parts);
+}
+
+function hydrangeaGeometry() {
+  const parts = [], count = 120;
+  for (let i = 0; i < count; i++) {         // florets spread evenly over a ball
+    const h = 1 - (i + 0.5) / count * 1.55, a = i * 2.39996, r = Math.sqrt(1 - h * h);
+    const out = V(Math.cos(a) * r, h, Math.sin(a) * r).addScaledVector(V(rand(-1, 1), rand(-1, 1), rand(-1, 1)), 0.16).normalize();
+    const face = new THREE.Quaternion().setFromUnitVectors(UP, out), spin = rand(0, 6);
+    const put = (g, far, size) => g.scale(size, size, size).applyQuaternion(face).translate(out.x * far, out.y * far * 0.88 + 0.34, out.z * far);
+    const tint = new THREE.Color(rand(0.8, 1.08), rand(0.84, 1.02), rand(0.9, 1.06)), size = rand(0.92, 1.16), far = rand(0.46, 0.52);
+    for (let p = 0; p < 4; p++) {
+      const petal = { length: 0.135, width: 0.078, cup: 0.25, ruffle: 0.004, start: 0.004 }, turn = spin + p * Math.PI / 2;
+      parts.push({ open: put(softPetal({ ...petal, from: 60, to: 96 }, 4, 5).rotateY(turn), far, size),
+        closed: put(softPetal({ ...petal, from: 20, to: -10 }, 4, 5).rotateY(turn), far * 0.72, size * 0.55), tint, dark: 0.7 });
+    }
+  }
+  return joinPetals(parts);
+}
+
+function anemoneGeometry() {
+  const parts = [];
+  for (let i = 0; i < 12; i++) {
+    const outer = i < 6, turn = i * Math.PI / 3 + (outer ? 0 : Math.PI / 6) + rand(-0.08, 0.08), shared = { width: rand(0.25, 0.29), phase: rand(0, 6) };
+    const open = softPetal({ ...shared, length: outer ? 0.62 : 0.54, from: 62, to: outer ? 90 : 72, cup: 0.4, ruffle: 0.03 });
+    const closed = softPetal({ ...shared, length: 0.56, from: 38, to: -38, cup: 0.9, ruffle: 0 });
+    parts.push({ open: open.rotateY(turn), closed: closed.rotateY(turn), tint: tone(outer ? 0.88 : 1), dark: 0.8 });
+  }
+  return joinPetals(parts);
+}
+
+function lotusGeometry() {                  // bowls of pointed petals, one inside the other
+  const parts = [];
+  [ { n: 8, length: 0.74, from: 74, to: 46 }, { n: 8, length: 0.8, from: 64, to: 22 }, { n: 7, length: 0.72, from: 54, to: 6 }, { n: 5, length: 0.56, from: 46, to: -6 },
+  ].forEach((ring, r) => {
+    for (let i = 0; i < ring.n; i++) {
+      const turn = (i + r * 0.5) / ring.n * Math.PI * 2 + rand(-0.06, 0.06), shared = { width: 0.185 - r * 0.012, phase: rand(0, 6), pointed: true, start: 0.06 };
+      const open = softPetal({ ...shared, length: ring.length, from: ring.from, to: ring.to + rand(-5, 5), cup: 0.85, ruffle: 0.008 }, 10, 16);
+      const closed = softPetal({ ...shared, length: 0.76, from: 44 - r * 5, to: -36 + r * 4, cup: 0.9, ruffle: 0 }, 10, 16);
+      parts.push({ open: open.rotateY(turn), closed: closed.rotateY(turn), tint: tone(1 - r * 0.02), dark: 0.8 });
+    }
+  });
+  return joinPetals(parts);
+}
+
+function hibiscusGeometry() {               // five wide petals, each overlapping the next
+  const parts = [];
+  for (let i = 0; i < 5; i++) {
+    const turn = i * 1.2566 + rand(-0.05, 0.05), phase = rand(0, 6);
+    const open = frillPetal({ phase, width: 0.45, length: 0.78, from: 34, to: 100, frill: 0.035, zigzag: 0.02, waves: 9, cup: 0.12, start: 0.03 }, 22, 16);
+    const closed = frillPetal({ phase, width: 0.22, length: 0.72, from: 18, to: -20, frill: 0.005, zigzag: 0, cup: 0.9 }, 22, 16);
+    const lift = open.attributes.position;  // one side sits higher, like a pinwheel
+    for (let n = 0; n < lift.count; n++) lift.setY(n, lift.getY(n) + lift.getZ(n) * 0.16);
+    open.computeVertexNormals();
+    parts.push({ open: open.rotateY(turn), closed: closed.rotateY(turn), tint: tone(rand(0.94, 1)), dark: 0.8 });
+  }
+  return joinPetals(parts);
+}
+
+const rose = roseGeometry(), carnation = carnationGeometry();
+// size = scale, middle and reach = a ball around the flower that leaves keep out of
+const SHAPES = {
+  tulip:     { geometry: tulipGeometry(), size: 0.98, middle: 0.45, reach: 0.4 },
+  carnation: { geometry: carnation, size: 1.05, middle: 0.3, reach: 0.48 },
+  marigold:  { geometry: carnation, size: 0.72, middle: 0.3, reach: 0.48 },
+  rose:      { geometry: rose, size: 0.92, middle: 0.3, reach: 0.46 },
+  daisy:     { geometry: bigDaisyGeometry(), size: 1.05, middle: 0.1, reach: 0.5 },
+  peony:     { geometry: peonyGeometry(), size: 0.98, middle: 0.3, reach: 0.5 },
+  sunflower: { geometry: sunflowerGeometry(), size: 0.92, middle: 0.05, reach: 0.6 },
+  lily:      { geometry: lilyGeometry(), size: 1, middle: 0.35, reach: 0.45 },
+  hydrangea: { geometry: hydrangeaGeometry(), size: 0.95, middle: 0.34, reach: 0.56 },
+  anemone:   { geometry: anemoneGeometry(), size: 0.92, middle: 0.12, reach: 0.46 },
+  lotus:     { geometry: lotusGeometry(), size: 0.88, middle: 0.3, reach: 0.5 },
+  hibiscus:  { geometry: hibiscusGeometry(), size: 0.95, middle: 0.2, reach: 0.5 },
+  scabiosa:  { geometry: scabiosaGeometry(), size: 0.92, middle: 0.1, reach: 0.34 },
+  wax:       { geometry: waxGeometry(), size: 1, middle: 0.05, reach: 0.2 },
+};
+
+// =============== 5. FLOWERS AND SPRAYS ===============
+
+const calyxMat = organic(new THREE.MeshStandardMaterial({ color: "#5c7f3a", roughness: 0.6 }), 0.1);
+const calyxShape = new THREE.SphereGeometry(1, 14, 8);
+const seedMat = organic(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), 0, false);
+const plantMat = organic(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, side: THREE.DoubleSide }), 0.4);
+
+// Gives a whole shape one color, darker toward the base of each petal
+function paint(geometry, color, dark = 1) {
+  const c = new THREE.Color(color), uv = geometry.attributes.uv, out = [];
+  for (let i = 0; i < uv.count; i++) { const k = lerp(dark, 1, uv.getY(i)); out.push(c.r * k, c.g * k, c.b * k); }
+  return geometry.setAttribute("color", new THREE.Float32BufferAttribute(out, 3));
+}
+// Moves a shape to a point and turns its top toward a direction
+function aim(geometry, point, dir, size = 1) {
+  return geometry.scale(size, size, size).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, dir.clone().normalize())).translate(point.x, point.y, point.z);
+}
+const stalk = (curve, radius, color, segments = 24) => paint(new THREE.TubeGeometry(curve, segments, radius, 5), color);
+const bead = (radius, color) => paint(new THREE.SphereGeometry(radius, 6, 5), color);
+
+const floretShapes = {
+  orchid: mergeGeometries([               // "dancing lady": one wide skirt and five small petals
+    ...[-1, 1].map(s => paint(softPetal({ length: 0.21, width: 0.095, from: 55, to: 88, start: 0.01, cup: 0.3, ruffle: 0.02, phase: s }, 8, 8).rotateY(s * 0.42), "#ffd400", 0.8)),
+    ...[2, 2.75, 3.53, 4.28].map(a => paint(softPetal({ length: 0.12, width: 0.032, from: 50, to: 80, start: 0.01, cup: 0.4, ruffle: 0 }, 4, 6).rotateY(a), "#f2b705", 0.6)),
+    bead(0.022, "#a63c06").translate(0.02, 0.02, 0),
+  ]),
+  delphinium: mergeGeometries([
+    ...Array.from({ length: 10 }, (_, i) => paint(softPetal({ length: i < 5 ? 0.17 : 0.12, width: i < 5 ? 0.075 : 0.05, from: 50, to: i < 5 ? 88 : 66, start: 0.008, cup: 0.35, ruffle: 0.012, phase: i }, 6, 7)
+      .rotateY(i * 1.2566 + (i < 5 ? 0 : 0.6)), i < 5 ? "#5d8fe8" : "#8fb4f7", 0.75)),
+    bead(0.024, "#f4f2e2").translate(0, 0.03, 0),
+  ]),
+};
+
+const sprayShapes = {
+  orchid(dir) {                             // arches out, then droops
+    const curve = new THREE.CatmullRomCurve3([V(0, 0, 0), dir.clone().multiplyScalar(0.7).add(V(0, 0.12, 0)),
+      dir.clone().multiplyScalar(1.3).add(V(0, 0.12, 0)), dir.clone().multiplyScalar(1.75).add(V(0, -0.12 - 0.3 * Math.hypot(dir.x, dir.z), 0))]);
+    const parts = [stalk(curve, 0.013, "#7d9a3c")], across = dir.clone().cross(V(0.3, 1, 0.2)).normalize();
+    for (let i = 0; i < 13; i++) {
+      const t = 0.36 + 0.56 * i / 12, p = curve.getPoint(t), side = i % 2 ? 1 : -1;
+      const reach = across.clone().multiplyScalar(side * rand(0.08, 0.2)).add(V(rand(-0.05, 0.05), rand(-0.1, 0.14), rand(-0.05, 0.05)));
+      const q = p.clone().add(reach);
+      parts.push(stalk(new THREE.LineCurve3(p, q), 0.006, "#93ab4a", 1));
+      const face = V(dir.x, 0.25, dir.z).addScaledVector(reach, 1.5).add(V(rand(-0.3, 0.3), 0, rand(-0.3, 0.3)));
+      parts.push(aim(floretShapes.orchid.clone().rotateY(rand(0, 6.28)), q, face, rand(0.95, 1.25) * (1 - 0.25 * t)));
+    }
+    for (let i = 0; i < 3; i++) { const p = curve.getPoint(0.94 + i * 0.03); parts.push(bead(0.04 - i * 0.008, "#dcc92c").translate(p.x, p.y, p.z)); }
+    return mergeGeometries(parts);
+  },
+  delphinium(dir) {
+    const curve = new THREE.CatmullRomCurve3([V(0, 0, 0), dir.clone().multiplyScalar(0.6), dir.clone().multiplyScalar(1.1).add(V(0, 0.08, 0))]);
+    const parts = [stalk(curve, 0.014, "#6f9450")];
+    for (let i = 0; i < 12; i++) {
+      const t = 0.5 + 0.5 * i / 11, a = i * 2.4, p = curve.getPoint(t);
+      const out = V(Math.cos(a), Math.sin(a * 1.3) * 0.6, Math.sin(a)).addScaledVector(dir, 0.7).normalize();
+      parts.push(aim(floretShapes.delphinium.clone(), p.addScaledVector(out, 0.11 * (1.2 - t)), out, 1.25 - 0.75 * Math.pow((t - 0.5) * 2, 1.5)));
+    }
+    return mergeGeometries(parts);
+  },
+  astilbe(dir) {                            // a soft, feathery plume
+    const curve = new THREE.CatmullRomCurve3([V(0, 0, 0), dir.clone().multiplyScalar(0.8), dir.clone().multiplyScalar(1.55).add(V(0, 0.1, 0))]);
+    const parts = [stalk(curve, 0.011, "#a9b97a")];
+    for (let i = 0; i < 34; i++) {
+      const t = 0.42 + 0.58 * i / 33, p = curve.getPoint(t), a = i * 2.4, length = 0.34 * Math.pow(1.02 - t, 0.6) + 0.03;
+      const out = V(Math.cos(a), Math.sin(a), Math.sin(a * 1.7)).cross(dir).normalize().addScaledVector(dir, 0.75).normalize();
+      const end = p.clone().addScaledVector(out, length);
+      parts.push(stalk(new THREE.LineCurve3(p, end), 0.004, "#c3cc9a", 1));
+      for (let b = 0; b < 9; b++) {
+        const q = p.clone().lerp(end, 0.2 + 0.8 * b / 8).add(V(rand(-0.02, 0.02), rand(-0.02, 0.02), rand(-0.02, 0.02)));
+        parts.push(bead(rand(0.013, 0.022), b % 3 ? "#fbf6e2" : "#e4e8bf").translate(q.x, q.y, q.z));
+      }
+    }
+    return mergeGeometries(parts);
+  },
+  eucalyptus(dir) {                         // round, blue-green leaves in pairs
+    const curve = new THREE.CatmullRomCurve3([V(0, 0, 0), dir.clone().multiplyScalar(0.8).add(V(0, 0.05, 0)), dir.clone().multiplyScalar(1.5).add(V(0, -0.05, 0))]);
+    const parts = [stalk(curve, 0.014, "#8a7a62")];
+    for (let i = 0; i < 16; i++) {
+      const t = 0.36 + 0.64 * Math.floor(i / 2) / 7, p = curve.getPoint(t), a = Math.floor(i / 2) * 1.5 + (i % 2) * Math.PI;
+      const side = V(Math.cos(a), Math.sin(a), Math.sin(a * 0.7 + 1)).cross(dir).normalize().multiplyScalar(i % 2 ? -1 : 1).addScaledVector(dir, 0.5);
+      const leaf = softPetal({ length: 0.32, width: 0.15, from: 8, to: 30, start: 0.01, cup: 0.15, ruffle: 0.01, phase: i }, 8, 9);
+      parts.push(aim(paint(leaf.rotateY(rand(0, 6)), i % 3 ? "#7fa396" : "#96b5a6", 0.75), p, side, 1.15 - 0.45 * t));
+    }
+    return mergeGeometries(parts);
+  },
+};
+
+// Tiny florets in the spiral that real daisies use
+const daisyHeart = mergeGeometries(Array.from({ length: 150 }, (_, i) => {
+  const k = Math.sqrt((i + 0.5) / 150), r = k * 0.135;
+  const seed = new THREE.SphereGeometry(0.0125, 6, 5).scale(1, 1.5, 1).translate(r, 0.085 - 0.045 * k * k, 0).rotateY(i * 2.39996);
+  const c = new THREE.Color("#d98200").lerp(new THREE.Color("#ffc21a"), smoothstep(k, 0.35, 0.95)), col = [];
+  for (let n = 0; n < seed.attributes.position.count; n++) col.push(c.r, c.g, c.b);
+  return seed.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+}));
+
+// Pale beads in the middle of a scabiosa
+const pincushion = mergeGeometries(Array.from({ length: 70 }, (_, i) => {
+  const k = Math.sqrt((i + 0.5) / 70);
+  return bead(0.017, i % 4 ? "#efe9ff" : "#a892dc").translate(k * 0.13, 0.11 - 0.06 * k * k, 0).rotateY(i * 2.39996);
+}));
+
+// A green filler sprig: a thin stem with rows of needle leaves
+const greenery = (() => {
+  const curve = new THREE.CatmullRomCurve3([V(0, 0, 0), V(0.02, 0.45, 0), V(0.1, 0.9, 0), V(0.24, 1.3, 0)]);
+  const parts = [new THREE.TubeGeometry(curve, 14, 0.011, 5)];
+  for (let i = 0; i < 90; i++) {
+    const t = 0.22 + 0.78 * i / 89, p = curve.getPoint(t), length = 0.24 * (1 - Math.pow(t, 3) * 0.6);
+    const needle = softPetal({ length, width: 0.01, from: 18, to: 52, start: 0.004, cup: 0.5, ruffle: 0, pointed: true }, 2, 5);
+    parts.push(needle.rotateY(i * 2.4).translate(p.x, p.y, p.z));
+  }
+  return mergeGeometries(parts);
+})();
+const greeneryMat = organic(new THREE.MeshStandardMaterial({ color: "#4f8138", roughness: 0.6, side: THREE.DoubleSide }), 0.5);
+
+const daisyPad = paint(new THREE.SphereGeometry(0.138, 20, 10).scale(1, 0.55, 1), "#b36a00");
+const discPad = paint(new THREE.SphereGeometry(0.38, 28, 12).scale(1, 0.24, 1), "#2b1406");
+const seedDisc = mergeGeometries(Array.from({ length: 420 }, (_, i) => {   // sunflower seeds
+  const k = Math.sqrt((i + 0.5) / 420);
+  const c = new THREE.Color("#4a2208").lerp(new THREE.Color(k > 0.72 ? "#c9780f" : "#2a1204"), Math.abs(k - 0.5) * 1.6);
+  return paint(new THREE.ConeGeometry(0.0145, 0.05 + 0.03 * k, 5), c).rotateZ(-k * 0.5).translate(k * 0.37, 0.1 - 0.06 * k * k + 0.02 * Math.sin(k * 9), 0).rotateY(i * 2.39996);
+}));
+
+// The middles of the newer flowers
+const hearts = {
+  lily: mergeGeometries([
+    ...Array.from({ length: 6 }, (_, i) => {
+      const reach = rand(0.24, 0.3), tall = rand(0.56, 0.64);
+      return mergeGeometries([
+        stalk(new THREE.CatmullRomCurve3([V(0.02, 0, 0), V(0.07, 0.3, 0), V(reach, tall, 0)]), 0.0095, "#dfe6b4", 10),
+        paint(new THREE.SphereGeometry(1, 8, 8).scale(0.02, 0.018, 0.075), "#7a2c0c").translate(reach, tall + 0.01, 0),
+      ]).rotateY(i * Math.PI / 3 + 0.5);
+    }),
+    stalk(new THREE.CatmullRomCurve3([V(0, 0, 0), V(0.01, 0.4, 0), V(0.05, 0.74, 0)]), 0.015, "#cfdc98", 10),
+    bead(0.034, "#8f9a52").translate(0.05, 0.75, 0),
+  ]),
+  anemone: mergeGeometries([
+    paint(new THREE.SphereGeometry(0.095, 18, 12).scale(1, 0.75, 1), "#1b1230").translate(0, 0.09, 0),
+    ...Array.from({ length: 44 }, (_, i) => {
+      const r = rand(0.14, 0.21), h = rand(0.1, 0.16), tip = V(r, h, 0);
+      return mergeGeometries([stalk(new THREE.LineCurve3(V(0, 0.02, 0), tip), 0.0035, "#2a1d48", 1), bead(0.015, "#1b1230").translate(tip.x, tip.y, 0)]).rotateY(i * 2.39996);
+    }),
+  ]),
+  lotus: mergeGeometries([
+    paint(new THREE.CylinderGeometry(0.15, 0.08, 0.2, 20), "#c9cf4e").translate(0, 0.16, 0),
+    ...Array.from({ length: 12 }, (_, i) => bead(0.014, "#7f8f2a").translate(Math.sqrt(i / 12) * 0.125, 0.262, 0).rotateY(i * 2.4)),
+    ...Array.from({ length: 40 }, (_, i) => {
+      const tip = V(rand(0.2, 0.26), rand(0.16, 0.27), 0);
+      return mergeGeometries([stalk(new THREE.LineCurve3(V(0.07, 0.04, 0), tip), 0.005, "#ffd95a", 1), bead(0.012, "#ffb92e").translate(tip.x, tip.y, 0)]).rotateY(i * 2.39996);
+    }),
+  ]),
+  hibiscus: mergeGeometries([
+    stalk(new THREE.CatmullRomCurve3([V(0, 0, 0), V(0.02, 0.35, 0), V(0.08, 0.7, 0)]), 0.02, "#f7b8a8", 12),
+    ...Array.from({ length: 46 }, (_, i) => {
+      const k = i / 46, a = i * 2.4, x = 0.02 + 0.055 * k;
+      return bead(0.0145, "#ffd23c").translate(x + Math.cos(a) * 0.05, 0.36 + 0.3 * k, Math.sin(a) * 0.05);
+    }),
+    ...Array.from({ length: 5 }, (_, i) => bead(0.02, "#c9152c").translate(0.085 + Math.cos(i * 1.2566) * 0.035, 0.73, Math.sin(i * 1.2566) * 0.035)),
+  ]),
+};
+
+Object.assign(sprayShapes, {
+  lavender(dir) {                           // three stems of tiny purple buds
+    const parts = [], side = dir.clone().cross(V(0.3, 1, 0.2)).normalize(), up = dir.clone().cross(side);
+    for (let s = 0; s < 3; s++) {
+      const lean = side.clone().multiplyScalar((s - 1) * 0.2).addScaledVector(up, s === 1 ? 0.12 : -0.06), length = rand(1.4, 1.62);
+      const curve = new THREE.CatmullRomCurve3([V(0, 0, 0), dir.clone().multiplyScalar(0.7).addScaledVector(lean, 0.5), dir.clone().multiplyScalar(length).addScaledVector(lean, 1.4)]);
+      parts.push(stalk(curve, 0.011, "#7f9a62"));
+      for (let i = 0; i < 66; i++) {
+        const k = i / 65, p = curve.getPoint(0.6 + 0.4 * k), a = i * 2.4;
+        const out = side.clone().multiplyScalar(Math.cos(a)).addScaledVector(up, Math.sin(a)).addScaledVector(dir, 0.8).normalize();
+        const bud = paint(new THREE.SphereGeometry(1, 6, 5).scale(0.02, 0.038, 0.02), ["#7a58c4", "#9a7bdc", "#b79cec"][i % 3], 0.7);
+        parts.push(aim(bud, p.addScaledVector(out, 0.042 * (1.1 - k * 0.6)), out, 1.1 - 0.35 * k));
+      }
+    }
+    return mergeGeometries(parts);
+  },
+  breath(dir) {                             // a cloud of tiny white blooms
+    const parts = [], fork = dir.clone().multiplyScalar(0.75);
+    parts.push(stalk(new THREE.LineCurve3(V(0, 0, 0), fork), 0.009, "#9db07a", 2));
+    for (let b = 0; b < 9; b++) {
+      const twig = dir.clone().multiplyScalar(rand(1.05, 1.3)).add(V(rand(-0.28, 0.28), rand(-0.2, 0.28), rand(-0.28, 0.28)));
+      parts.push(stalk(new THREE.LineCurve3(fork, twig), 0.005, "#a9ba88", 1));
+      for (let i = 0; i < 6; i++) {
+        const end = twig.clone().addScaledVector(dir, rand(0.04, 0.2)).add(V(rand(-0.13, 0.13), rand(-0.1, 0.13), rand(-0.13, 0.13)));
+        parts.push(stalk(new THREE.LineCurve3(twig, end), 0.003, "#b5c596", 1));
+        for (let p = 0; p < 4; p++) parts.push(bead(0.021, p % 2 ? "#ffffff" : "#f3f1e6").translate(end.x + rand(-0.02, 0.02), end.y + rand(-0.02, 0.02), end.z + rand(-0.02, 0.02)));
+      }
+    }
+    return mergeGeometries(parts);
+  },
+});
+
+const blooms = [];   // everything the bloom animation needs
+
+// True if a line between two points passes through a flower.
+// Used so leaves only grow through the gaps.
+function hitsFlower(a, b) {
+  const line = new THREE.Line3(a, b), near = V();
+  return blooms.some(({ room }) => room && line.closestPointToPoint(room.center, true, near).distanceTo(room.center) < room.radius);
+}
+
+// =============== 6. STEMS AND LEAVES ===============
+
+function tube(points, radius, material, parent, segments = 20) {
+  return mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), segments, radius, 8), material, parent);
+}
+
+const stemMat = organic(new THREE.MeshStandardMaterial({ color: "#5c7a3c", roughness: 0.55 }), 0.1, false);
+
+function stemTo(point, axis, radius) {
+  const a = Math.atan2(point.x, point.z), low = V(Math.sin(a) * 0.2, TIE.y, Math.cos(a) * 0.2);
+  tube([point.clone(), point.clone().addScaledVector(axis, -0.35), point.clone().lerp(low, 0.6), low], radius, stemMat, bouquet, 24);
+}
+
+// A leaf follows a curved spine. `from` and `to` are the spine's angle at
+// the base and tip: 0 points straight up, 90 is flat, above 90 curls back.
+function petalSurface({ length = 1.15, width, from, to, cup, ruffle, phase, twist = 0, power = 1.15, base = 0.05 }, nu = 18, nv = 40) {
+  const spine = [];
+  let x = 0.03, y = 0;
+  for (let j = 0; j <= nv; j++) {
+    const t = j / nv, phi = rad(lerp(from, to, Math.pow(t, power)));
+    spine.push({ x, y, phi });
+    x += Math.sin(phi) * length / nv;
+    y += Math.cos(phi) * length / nv;
+  }
+  return surface((u, t) => {
+    const s = spine[Math.round(t * nv)], v = u * 2 - 1, a = Math.abs(v);
+    const w = width * 1.9 * Math.pow(t, 0.62) * Math.pow(1 - t, 0.72) + base * (1 - t);
+    const lift =
+      cup * a * a * w * (1 - t * 1.5)                                                // cupped base, edges curl back at tip
+      - 0.02 * Math.exp(-Math.pow(v / 0.13, 2)) * Math.sin(Math.PI * Math.min(1, t * 1.1)) // center groove
+      + ruffle * Math.pow(a, 2.5) * Math.sin(t * 17 + phase + Math.sign(v) * 1.3) * Math.sin(Math.PI * t)
+      + twist * v * w * t;
+    return V(s.x - Math.cos(s.phi) * lift, s.y + Math.sin(s.phi) * lift, -v * w);
+  }, nu, nv);
+}
+
+function leafTexture() {
+  const c = Object.assign(document.createElement("canvas"), { width: 256, height: 512 });
+  const x = c.getContext("2d");
+  const g = x.createLinearGradient(0, 512, 0, 0);
+  g.addColorStop(0, "#6d8c45"); g.addColorStop(0.4, "#3f6a31"); g.addColorStop(1, "#4d7636");
+  x.fillStyle = g; x.fillRect(0, 0, 256, 512);
+  for (let i = 0; i < 46; i++) {            // parallel veins
+    x.strokeStyle = i % 2 ? "rgba(190,215,140,.16)" : "rgba(15,40,12,.16)";
+    x.lineWidth = rand(0.8, 2.4);
+    const px = i * 5.7; x.beginPath(); x.moveTo(px, 0); x.lineTo(px + rand(-3, 3), 512); x.stroke();
+  }
+  x.fillStyle = "rgba(190,212,140,.6)"; x.fillRect(125, 0, 5, 512);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+const leafTex = leafTexture();
+const leafMat = organic(new THREE.MeshPhysicalMaterial({
+  map: leafTex, bumpMap: leafTex, bumpScale: 1.5, roughness: 0.42, side: THREE.DoubleSide,
+}), 0.6);
+
+// =============== 7. ARRANGING THE BOUQUET ===============
+
+const shareable = new Set();                // shapes kept between rebuilds
+const keep = geometry => { shareable.add(geometry); return geometry; };
+Object.values(SHAPES).forEach(s => keep(s.geometry));
+[...Object.values(hearts), daisyHeart, daisyPad, pincushion, seedDisc, discPad, greenery].forEach(keep);
+
+const materials = new Map();                // one painted material per flower color
+function flowerMaterial(type, color) {
+  const key = type + color;
+  if (!materials.has(key)) {
+    const [, base, mid, tip] = SHOP[type].colors[color], map = petalTexture({ base, mid, tip });
+    materials.set(key, organic(new THREE.MeshPhysicalMaterial({
+      map, bumpMap: map, bumpScale: 0.8, vertexColors: true, roughness: 0.56, sheen: 0.35, sheenRoughness: 0.5, side: THREE.DoubleSide }), 0.3));
+  }
+  return materials.get(key);
+}
+
+// Flowers fill the dome from the middle outward, so adding one never moves the others
+// until the dome is full. After that the dome gets bigger and the flowers a little smaller.
+const DOME_HOLDS = 24;
+let density = 0.0442, spread = 1, petite = 1;
+function sizeDome(count) {
+  const crowd = Math.max(1, count / DOME_HOLDS);
+  density = 0.0442 / crowd;
+  spread = Math.pow(crowd, 0.3);            // how much wider the dome is
+  petite = Math.pow(crowd, -0.2);           // how much smaller each flower is
+  TIE.y = -1.5 - 0.35 * Math.min(1, count / DOME_HOLDS) - (spread - 1) * 1.7;   // keep the bow clear of the flowers
+  GROUND = TIE.y - 1.8;
+  ground.position.y = GROUND;
+}
+const domeAngle = count => Math.acos(Math.max(-0.12, 1 - Math.max(count, 1.5) * density)) * 180 / Math.PI;
+const spot = i => ({ down: Math.acos(1 - (i + 0.5) * density) * 180 / Math.PI, around: i * 137.508 + 8 });
+
+function addFlower(item, dir, out, index) {
+  const { type, color, id } = item, shape = SHAPES[type];
+  seed = 5000 + index * 7919;
+  const flower = new THREE.Group(), center = new THREE.Group();
+  const axis = dir.clone().add(V(rand(-0.12, 0.12), rand(0, 0.16), rand(-0.12, 0.12))).normalize(), scale = shape.size * petite * rand(0.96, 1.05);
+  flower.position.copy(dir).multiplyScalar(1.3 * spread + out);
+  flower.quaternion.setFromUnitVectors(UP, axis);
+  flower.rotateY(rand(0, 6.28));
+  flower.scale.setScalar(scale);
+  flower.add(center);
+  bouquet.add(flower);
+
+  const petals = mesh(shape.geometry, flowerMaterial(type, color), flower);
+  const calyx = mesh(calyxShape, calyxMat, flower);
+  calyx.scale.set(0.09, 0.07, 0.09);
+  calyx.position.y = -0.05;
+  if (type === "daisy") for (const g of [daisyHeart, daisyPad]) mesh(g, seedMat, center).scale.setScalar(1.45);
+  if (type === "scabiosa") mesh(pincushion, seedMat, center);
+  if (type === "sunflower") for (const g of [seedDisc, discPad]) mesh(g, seedMat, center);
+  if (hearts[type]) mesh(hearts[type], seedMat, center);
+  stemTo(flower.position, axis, SHOP[type].small ? 0.02 : 0.035);
+  blooms.push({ id, petals: [petals], center, order: index,
+    room: new THREE.Sphere(flower.position.clone().addScaledVector(axis, shape.middle * scale), shape.reach * scale) });
+}
+
+function addSpray({ type, id }, dir, index) {
+  seed = 9000 + index * 7919;
+  const center = new THREE.Group();
+  center.position.copy(dir).multiplyScalar((type === "orchid" ? 0.95 : 1.05) * spread * spread);
+  bouquet.add(center);
+  mesh(sprayShapes[type](dir), plantMat, center);
+  stemTo(center.position, dir, 0.016);
+  blooms.push({ id, petals: [], center, order: index });
+}
+
+// The emptiest place left on the dome, for small flowers
+function emptiestSpot(edge, taken) {
+  let best = null, most = -1;
+  for (let i = 0; i < 160; i++) {
+    const down = Math.acos(1 - (1 - Math.cos(rad(edge))) * (i + 0.5) / 160) * 180 / Math.PI, dir = direction(down, i * 137.508 + 70);
+    const gap = Math.min(...taken.map(({ dir: d, size }) => dir.angleTo(d) / size), 9);
+    if (gap > most) { most = gap; best = dir; }
+  }
+  return best;
+}
+
+function makeGreenery(edge, wrapped) {
+  for (let i = 0; i < 90; i++) {            // sprigs growing through the gaps
+    const down = Math.acos(1 - (1 - Math.cos(rad(edge + (wrapped ? -4 : 10)))) * (i + 0.5) / 90) * 180 / Math.PI, dir = direction(down, i * 137.5 + 50);
+    if (hitsFlower(dir.clone().multiplyScalar(1.85 * spread), dir.clone().multiplyScalar(2.15 * spread))) continue;
+    const sprig = mesh(greenery, greeneryMat);
+    sprig.position.copy(dir).multiplyScalar(rand(0.75, 0.95) * spread * spread);
+    sprig.quaternion.setFromUnitVectors(UP, dir);
+    sprig.rotateY(rand(0, 6.28));
+    if (edge < 60 && i % 3) sprig.visible = false;
+  }
+  const leaves = wrapped ? 14 : Math.round(lerp(10, 32, edge / 97));
+  for (let i = 0; i < leaves; i++) {        // a collar of leaves under the flowers
+    const dir = direction(wrapped ? rand(edge - 8, edge + 2) : rand(edge + 4, Math.min(edge + 36, 128)), i * 137.5);
+    const leaf = mesh(petalSurface({ length: rand(1, 1.35), width: rand(0.16, 0.23), from: rand(-5, 5), to: rand(10, 55),
+      cup: 0.5, ruffle: 0.012, phase: rand(0, 6), twist: rand(-0.3, 0.3), power: 1.6, base: 0.03 }, 10, 24), leafMat);
+    leaf.position.copy(dir).multiplyScalar(0.6 * spread * spread);
+    leaf.quaternion.setFromUnitVectors(UP, dir);
+    leaf.rotateY(-Math.atan2(dir.z, dir.x) + rand(-0.8, 0.8));
+  }
+}
+
+// =============== 8. PAPER, RIBBON AND STEMS ===============
+
+function paperTexture() {
+  const c = Object.assign(document.createElement("canvas"), { width: 512, height: 512 });
+  const x = c.getContext("2d");
+  x.fillStyle = "#e9e9e9"; x.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 9000; i++) {          // paper fibers
+    x.strokeStyle = rand() > 0.5 ? "rgba(255,255,255,.22)" : "rgba(90,70,50,.14)";
+    const a = rand(0, 512), b = rand(0, 512);
+    x.beginPath(); x.moveTo(a, b); x.lineTo(a + rand(-7, 7), b + rand(-3, 3)); x.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(6, 3);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+const fiber = paperTexture();
+const crease = x => Math.abs(((x % 1) + 1) % 1 * 2 - 1) * 2 - 1;   // sharp zigzag, like folded paper
+
+function makeWrap({ color, top, flare, corners, start, offset, glow }) {
+  const material = organic(new THREE.MeshStandardMaterial({
+    color, map: fiber, bumpMap: fiber, bumpScale: 1.2, roughness: 0.88, side: THREE.DoubleSide }), glow, false);
+  const turn = Math.PI * 2 + 0.75;          // the sheet overlaps itself at the front
+  mesh(surface((u, h) => {
+    const th = start + u * turn, spin = u * turn / (Math.PI * 2);
+    const point = Math.pow((crease(spin * corners + 0.1) + 1) / 2, 1.3);
+    const rimY = top + point * 0.5;
+    const folds = crease(spin * 13 + Math.sin(spin * 9) * 0.5) * 0.6 + crease(spin * 29 + h * 0.8) * 0.4;
+    let y, r;
+    if (h < 0.25) {                         // tucked under the ribbon
+      const k = 1 - h / 0.25;
+      y = TIE.y - k * 0.1;
+      r = 0.27 + folds * 0.02;
+    } else {                                // cone above the ribbon
+      const k = (h - 0.25) / 0.75;
+      y = lerp(TIE.y, rimY, k);
+      r = 0.27 + flare * Math.pow(k, 0.86) + point * 0.22 * k * k
+        + folds * (0.02 + 0.06 * Math.sin(Math.PI * Math.min(1, k * 0.9 + 0.08)))
+        + Math.sin(spin * 31 + k * 5) * 0.035 * k
+        + (crease(spin * 7 + k * 2.3) * crease(k * 3.1 - spin * 5) + crease(spin * 17 - k * 3) * 0.5) * 0.03 * k;  // crumples
+    }
+    r += offset + u * 0.09;
+    return V(Math.sin(th) * r, y, Math.cos(th) * r);
+  }, 420, 70), material);
+}
+
+const satin = new THREE.MeshPhysicalMaterial({
+  roughness: 0.36, sheen: 1, sheenRoughness: 0.3, sheenColor: new THREE.Color("#ffd0b8"), side: THREE.DoubleSide });
+
+// A flat ribbon that follows a list of points
+function ribbon(points, width, { pinch = 0, taper = 3, notch = false, across = UP } = {}) {
+  const curve = new THREE.CatmullRomCurve3(points), n = 60;
+  mesh(surface((u, t) => {
+    let k = t;
+    if (notch) k = t * (1 - 0.09 * (1 - Math.abs(u * 2 - 1)) * t);     // swallowtail end
+    const p = curve.getPoint(k), tan = curve.getTangent(k);
+    const side = across.clone().addScaledVector(tan, -across.dot(tan)).normalize();
+    const normal = side.clone().cross(tan);
+    const gather = 1 - pinch * Math.pow(Math.abs(2 * t - 1), taper);
+    const v = u * 2 - 1;
+    return p.addScaledVector(side, v * width * gather)
+            .addScaledVector(normal, Math.cos(v * 7) * 0.022 * (1.25 - gather));
+  }, 16, n), satin);
+}
+
+function makeRibbon() {                     // a few soft turns around the stems, and a bow
+  for (let i = 0; i < 4; i++) {
+    const tilt = [0.05, -0.07, 0.04, -0.03][i], y = TIE.y + 0.2 - i * 0.15;
+    mesh(surface((u, t) => {
+      const a = u * Math.PI * 2;
+      const r = 0.39 + i * 0.004 + 0.03 * Math.abs(y + 0.15 - TIE.y) + Math.sin(t * Math.PI) * 0.028 + Math.sin(t * 15 + a * 2) * 0.005;
+      return V(Math.sin(a) * r, y + (t - 0.5) * 0.26 + Math.sin(a + i) * tilt + Math.sin(a * 6 + i) * 0.008, Math.cos(a) * r);
+    }, 80, 14), satin);
+  }
+  const y = TIE.y, z = 0.46;
+  for (const s of [-1, 1]) {
+    ribbon([V(0, y, z), V(s * 0.24, y + 0.1, z + 0.18), V(s * 0.56, y + 0.15, z + 0.22), V(s * 0.74, y + 0.06, z + 0.08),
+            V(s * 0.56, y - 0.03, z - 0.04), V(s * 0.26, y - 0.02, z - 0.02), V(0, y, z)], 0.2, { pinch: 0.74, taper: 1.5, across: V(s * 0.25, 1, -0.4) });
+    ribbon([V(0, y, z + 0.02), V(s * 0.12, y - 0.3, z + 0.12), V(s * 0.28, y - 0.7, z + 0.24), V(s * 0.42, y - 1.1, z + 0.34)], 0.11,
+      { pinch: 0.35, notch: true, across: V(1, s * 0.3, 0) });
+  }
+  const knot = mesh(new THREE.SphereGeometry(0.1, 24, 16), satin);
+  knot.scale.set(0.95, 1.15, 0.7);
+  knot.position.set(0, y, z + 0.04);
+}
+
+const cutStemMats = ["#7fa04a", "#698c3c", "#8fb05a", "#5d7d38"].map(color => organic(new THREE.MeshStandardMaterial({ color, roughness: 0.5 }), 0.15, false));
+const cutEndMat = new THREE.MeshStandardMaterial({ color: "#d7dfae", roughness: 0.8 });
+function makeCutStems(count) {              // stems crossing at the ribbon and fanning out below
+  for (let i = 0; i < count; i++) {
+    const a = i * 2.39996, k = Math.sqrt((i + 0.5) / count), r = 0.33 * k, twist = a + 0.75, spread = 0.82 * k;
+    const bottom = GROUND + 0.03 + rand(0, 0.12) * (1 - k), thick = rand(0.036, 0.058);
+    const points = [V(Math.sin(a) * r, TIE.y + 0.3, Math.cos(a) * r), V(Math.sin(a + 0.2) * r, TIE.y - 0.25, Math.cos(a + 0.2) * r),
+      V(Math.sin(twist) * spread, bottom, Math.cos(twist) * spread)];
+    tube(points, thick, cutStemMats[i % 4], bouquet, 10);
+    const end = mesh(new THREE.SphereGeometry(thick * 1.01, 8, 6), cutEndMat);
+    end.scale.y = 0.35;
+    end.position.copy(points[2]);
+  }
+}
+
+// =============== 9. YOUR BOUQUET ===============
+
+const $ = id => document.getElementById(id);
+const stage = $("stage"), canvas = renderer.domElement;
+let nextId = 1, time = 0, ready = false;
+const born = new Map();                     // when each flower started to bloom
+const item = (type, color = 0) => ({ type, color, id: nextId++ });
+
+let design = {                              // what a first-time visitor sees
+  stems: ("tulip0 daisy0 carnation0 marigold0 rose1 peony0 tulip0 rose4 hydrangea0 daisy0 lily0 rose1 anemone0 peony1 sunflower0 "
+    + "carnation0 tulip2 rose0 hydrangea2 marigold0 daisy0 peony0 rose2 lily1 anemone1 carnation3 rose1 tulip0 sunflower0 peony1 rose4 daisy1 hydrangea1 carnation0 marigold1 rose3 "
+    + "orchid0 scabiosa0 delphinium0 astilbe0 wax0 orchid0 eucalyptus0 scabiosa0 breath0 lavender0 delphinium0 eucalyptus0 orchid0 wax0 astilbe0 scabiosa1").split(" ")
+    .map(s => item(s.slice(0, -1), +s.slice(-1))),
+  paper: 0, ribbon: 0, backdrop: 0, note: "", from: "",
+};
+const isExtra = s => SHOP[s.type].group === "extras";
+const flowersIn = d => d.stems.filter(s => !isExtra(s)), extrasIn = d => d.stems.filter(isExtra);
+const label = ({ type, color }) => { const shade = SHOP[type].colors[color][0]; return shade ? `${shade} ${SHOP[type].name.toLowerCase()}` : SHOP[type].name; };
+
+function drawBouquet() {
+  for (const child of [...bouquet.children]) {
+    child.traverse(o => { if (o.geometry && !shareable.has(o.geometry)) o.geometry.dispose(); });
+    bouquet.remove(child);
+  }
+  blooms.length = 0;
+  const flowers = flowersIn(design), extras = extrasIn(design);
+  $("empty").hidden = design.stems.length > 0;
+  bouquet.visible = design.stems.length > 0;
+  for (const s of design.stems) if (!born.has(s.id)) born.set(s.id, time);
+
+  sizeDome(flowers.length);
+  const edge = domeAngle(flowers.length + extras.length * 0.25), taken = [];
+  flowers.forEach((s, i) => {
+    const { down, around } = spot(i), dir = direction(down, around);
+    taken.push({ dir, size: 1 });
+    addFlower(s, dir, { tulip: 0.32, daisy: 0.3, sunflower: 0.34, marigold: 0.3, lily: 0.3, anemone: 0.36, hibiscus: 0.3, lotus: 0.16 }[s.type] ?? (i % 2) * 0.14, i);
+  });
+  extras.filter(s => SHOP[s.type].small).forEach((s, i) => {
+    const dir = emptiestSpot(edge, taken);
+    taken.push({ dir, size: 0.6 });
+    addFlower(s, dir, 0.6, 40 + i);
+  });
+  extras.filter(s => SHOP[s.type].spray).forEach((s, i) => {
+    addSpray(s, direction(Math.min(edge + 8, 96) * lerp(0.55, 1, (i * 0.618) % 1), i * 137.508 + 42), 60 + i);
+  });
+  seed = 77;
+  const paper = PAPERS[design.paper][1];
+  makeGreenery(edge, Boolean(paper));
+  makeCutStems(THREE.MathUtils.clamp(Math.round(design.stems.length * 1.4), 7, 60));
+  if (paper) {
+    const rim = Math.cos(rad(Math.min(edge + 22, 112))) * 1.5, flare = Math.sin(rad(Math.min(edge + 14, 90))) * 1.5 * spread;
+    makeWrap({ color: new THREE.Color(paper).lerp(new THREE.Color("#fff"), 0.35), top: rim + 0.12, flare: flare - 0.06, corners: 7, start: 0.9, offset: -0.04, glow: 0.3 });
+    makeWrap({ color: paper, top: rim - 0.14, flare, corners: 5, start: -0.5, offset: 0.1, glow: 0.2 });
+  }
+  satin.color.set(RIBBONS[design.ribbon][1]);
+  makeRibbon();
+
+  const back = new THREE.Color(BACKDROPS[design.backdrop][1]);
+  stage.style.setProperty("--backdrop", "#" + back.getHexString());
+  stage.style.setProperty("--backdrop-light", "#" + back.lerp(new THREE.Color("#fff"), 0.45).getHexString());
+}
+
+function bloomAgain() {
+  design.stems.forEach((s, i) => born.set(s.id, time + 0.2 + Math.min(i * 0.09, 2)));
+}
+
+// =============== 10. SHARING: the whole bouquet is written into the link ===============
+
+const TYPES = Object.keys(SHOP);
+
+function toLink(d) {
+  const data = [d.stems.map(s => TYPES.indexOf(s.type).toString(36) + s.color).join(""), d.paper, d.ribbon, d.backdrop, d.note, d.from];
+  const bytes = new TextEncoder().encode(JSON.stringify(data));
+  return location.href.split("#")[0] + "#b=" + btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+// A link can come from anyone, so every value is checked before it is used
+function fromLink(hash) {
+  try {
+    const text = atob(hash.replace(/^#b=/, "").replace(/-/g, "+").replace(/_/g, "/"));
+    const [codes, paper, ribbonColor, backdrop, note, from] = JSON.parse(new TextDecoder().decode(Uint8Array.from(text, c => c.charCodeAt(0))));
+    const stems = [], pick = (n, list) => (Number.isInteger(n) && n >= 0 && n < list.length ? n : 0);
+    let flowers = 0, extras = 0;
+    for (let i = 0; i + 1 < codes.length; i += 2) {
+      const type = TYPES[parseInt(codes[i], 36)], color = +codes[i + 1];
+      if (!type || !SHOP[type].colors[color]) continue;
+      if (SHOP[type].group === "extras" ? extras++ < MOST_EXTRAS : flowers++ < MOST_FLOWERS) stems.push(item(type, color));
+    }
+    if (!stems.length) return null;
+    return { stems, paper: pick(paper, PAPERS), ribbon: pick(ribbonColor, RIBBONS), backdrop: pick(backdrop, BACKDROPS),
+      note: String(note ?? "").slice(0, 240), from: String(from ?? "").slice(0, 40) };
+  } catch { return null; }
+}
+
+// Remember the bouquet on this device between visits
+const remember = () => { try { localStorage.setItem("bouquet", toLink(design).split("#")[1]); } catch {} };
+const recall = () => { try { const saved = localStorage.getItem("bouquet"); return saved && fromLink("#" + saved); } catch { return null; } };
+
+// =============== 11. THE ORDER SLIP ===============
+
+// A small drawing of each flower for the buttons
+function icon(type, color) {
+  const [, base, mid, tip] = SHOP[type].colors[color], ring = (n, rx, ry, far, fill, turn = 0) => Array.from({ length: n }, (_, i) =>
+    `<ellipse cx="20" cy="${20 - far}" rx="${rx}" ry="${ry}" fill="${fill}" stroke="#6b2b40" stroke-opacity=".55" stroke-width=".8" transform="rotate(${i * 360 / n + turn} 20 20)"/>`).join("");
+  const dot = (r, fill) => `<circle cx="20" cy="20" r="${r}" fill="${fill}"/>`;
+  const stem = `<path d="M20 38V10" stroke="#6f9450" stroke-width="1.6"/>`;
+  const draw = {
+    rose: () => ring(5, 8.5, 8, 8, mid) + ring(5, 6, 6, 5, tip, 36) + ring(3, 4, 4, 2.5, mid) + dot(2, base),
+    peony: () => ring(8, 6.5, 7.5, 10, mid) + ring(7, 5.5, 6, 6, tip, 20) + ring(5, 4, 4, 3, mid),
+    carnation: () => ring(12, 3.6, 8, 10, mid) + ring(10, 3.2, 6, 6, tip, 15) + ring(6, 2.6, 4, 3, mid),
+    marigold: () => ring(14, 3, 6, 10, mid) + ring(11, 3, 5, 6, tip, 12) + ring(7, 2.6, 3.6, 3, mid),
+    daisy: () => ring(12, 3.1, 7.6, 10, mid) + dot(5.2, "#f2ae12"),
+    sunflower: () => ring(16, 2.9, 6.6, 12, mid) + dot(8, "#4a2208") + dot(4, "#2a1204"),
+    scabiosa: () => ring(9, 4.4, 6.4, 8, mid) + dot(5, tip) + dot(2, base),
+    tulip: () => `<path d="M20 38V24" stroke="#6f9450" stroke-width="2.4"/><path d="M8 8q6 2 6 7 2-9 6-12 4 3 6 12 0-5 6-7 2 20-12 20T8 8" fill="${mid}" stroke="#6b2b40" stroke-opacity=".6" stroke-width=".7"/><path d="M20 3q7 9 4 24h-8Q13 12 20 3" fill="${tip}"/>`,
+    wax: () => [[13, 13], [27, 14], [20, 24], [10, 26], [30, 27]].map(([x, y]) => `<g transform="translate(${x - 20} ${y - 20})">${ring(5, 2.6, 3, 3.6, mid)}${dot(1.5, "#7b8f3a")}</g>`).join(""),
+    orchid: () => stem + [[13, 10], [26, 14], [14, 21], [26, 26]].map(([x, y]) => `<path d="M${x} ${y}q-8 0-6 7 4 2 6-2 2 4 6 2 2-7-6-7" fill="${mid}" stroke="#6b2b40" stroke-opacity=".6" stroke-width=".8"/>`).join(""),
+    delphinium: () => stem + [[20, 6, 3], [15, 12, 4], [25, 14, 4], [16, 21, 5], [26, 23, 5], [19, 30, 5]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${mid}" stroke="#6b2b40" stroke-opacity=".6" stroke-width=".7"/><circle cx="${x}" cy="${y}" r="1.2" fill="#fff"/>`).join(""),
+    astilbe: () => stem + Array.from({ length: 26 }, (_, i) => `<circle cx="${20 + Math.sin(i * 2.4) * (1 + i * 0.38)}" cy="${5 + i * 1.05}" r="1.9" fill="${mid}" stroke="#a9b183" stroke-width=".6"/>`).join(""),
+    eucalyptus: () => stem + [[14, 12], [26, 13], [13, 21], [27, 22], [14, 30], [26, 31], [20, 6]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="4.6" fill="${mid}" stroke="#6b2b40" stroke-opacity=".6" stroke-width=".8"/>`).join(""),
+    lily: () => [0, 120, 240, 60, 180, 300].map((a, i) => `<path d="M20 21q-${i < 3 ? 8 : 12}-9 0-19 ${i < 3 ? 8 : 12} 10 0 19" fill="${i < 3 ? tip : mid}" stroke="#6b2b40" stroke-opacity=".55" stroke-width=".8" transform="rotate(${a} 20 20)"/>`).join("") + ring(6, 0.9, 1.7, 6, "#7a2c0c", 30),
+    hydrangea: () => [[20, 9], [11, 13], [29, 13], [8, 22], [17, 18], [25, 20], [32, 23], [13, 29], [21, 28], [28, 31]].map(([x, y]) => `<g transform="translate(${x - 20} ${y - 20})">${ring(4, 2.7, 2.7, 2.9, mid, 45)}${dot(1, base)}</g>`).join(""),
+    anemone: () => ring(7, 6.2, 7.2, 9.5, mid) + dot(5.6, base) + ring(12, 0.9, 0.9, 5.6, "#1b1230") + dot(3.4, "#1b1230"),
+    lotus: () => [[-68, 15], [68, 15], [-42, 18], [42, 18], [-20, 21], [20, 21], [0, 22]].map(([a, l]) => `<path d="M20 32q-7-${l * 0.55} 0-${l} 7 ${l * 0.45} 0 ${l}" fill="${mid}" stroke="${type && color ? "#6b2b40" : tip}" stroke-opacity=".8" stroke-width=".9" transform="rotate(${a} 20 32)"/>`).join(""),
+    hibiscus: () => ring(5, 8, 8.2, 9, mid) + dot(4.6, base) + `<path d="M20 20 30 9" stroke="#ffd23c" stroke-width="2.4" stroke-linecap="round" stroke-dasharray=".1 2.6"/><path d="M20 20 30 9" stroke="#f7b8a8" stroke-width="1"/>`,
+    lavender: () => [[12, -14], [20, 0], [28, 14]].map(([x, a]) => `<g transform="rotate(${a} 20 38)"><path d="M20 38V8" stroke="#6f9450" stroke-width="1.4"/>${Array.from({ length: 12 }, (_, i) => `<ellipse cx="${20 + (i % 2 ? 1.7 : -1.7)}" cy="${5 + i * 1.5}" rx="1.9" ry="1.7" fill="${i % 3 ? mid : tip}" stroke="${base}" stroke-width=".4"/>`).join("")}</g>`).join(""),
+    breath: () => [[20, 6], [11, 10], [29, 10], [7, 18], [16, 16], [24, 17], [33, 18], [12, 24], [28, 24]].map(([x, y]) => `<path d="M20 38 ${x} ${y}" stroke="#8fa86a" stroke-width=".8"/><circle cx="${x}" cy="${y}" r="2.7" fill="${mid}" stroke="#6b2b40" stroke-opacity=".5" stroke-width=".7"/>`).join(""),
+  };
+  return `<svg viewBox="0 0 40 40" aria-hidden="true">${draw[type]()}</svg>`;
+}
+
+const history = [];
+const copy = d => ({ ...d, stems: [...d.stems] });
+const say = text => { $("status").textContent = text; };
+
+function change(update, message = "") {     // every edit goes through here, so Undo always works
+  history.push(copy(design));
+  if (history.length > 60) history.shift();
+  update(design);
+  refresh();
+  say(message);
+}
+function refresh() {
+  drawBouquet();
+  drawPanel();
+  remember();
+}
+
+function addStem(type, color) {
+  change(d => d.stems.push(item(type, color)), `${label({ type, color })} added.`);
+}
+function removeStem(id) {
+  const gone = design.stems.find(s => s.id === id);
+  if (gone) change(d => { d.stems = d.stems.filter(s => s.id !== id); }, `${label(gone)} taken out.`);
+}
+
+for (const type of TYPES) {
+  const { name, group, colors } = SHOP[type], row = document.createElement("div"), choices = document.createElement("div");
+  row.className = "row";
+  choices.className = "choices";
+  row.append(Object.assign(document.createElement("span"), { textContent: name }), choices);
+  colors.forEach((_, color) => {
+    const b = Object.assign(document.createElement("button"), { type: "button", className: "flower", title: label({ type, color }), innerHTML: icon(type, color) });
+    b.setAttribute("aria-label", `Add ${label({ type, color }).toLowerCase()}`);
+    b.dataset.group = group;
+    b.onclick = () => addStem(type, color);
+    choices.append(b);
+  });
+  $(group).append(row);
+}
+for (const [key, list] of [["paper", PAPERS], ["ribbon", RIBBONS], ["backdrop", BACKDROPS]]) {
+  list.forEach(([name, color], i) => {
+    const b = Object.assign(document.createElement("button"), { type: "button", className: color ? "swatch" : "swatch none", title: name });
+    if (color) b.style.setProperty("--color", color);
+    b.setAttribute("aria-label", `${name}${color ? " " + (key === "backdrop" ? "background" : key) : ""}`);
+    b.onclick = () => { if (design[key] !== i) change(d => { d[key] = i; }); };
+    $(key).append(b);
+  });
+}
+
+function drawPanel() {
+  const flowers = flowersIn(design).length, extras = extrasIn(design).length;
+  $("count").textContent = `${flowers} of ${MOST_FLOWERS} flowers, ${extras} of ${MOST_EXTRAS} extras`;
+  for (const b of document.querySelectorAll(".flower")) b.disabled = b.dataset.group === "extras" ? extras >= MOST_EXTRAS : flowers >= MOST_FLOWERS;
+  for (const key of ["paper", "ribbon", "backdrop"]) [...$(key).children].forEach((b, i) => b.setAttribute("aria-pressed", i === design[key]));
+
+  const kinds = new Map();
+  for (const s of design.stems) { const k = s.type + s.color; kinds.set(k, [...(kinds.get(k) ?? []), s]); }
+  const focused = document.activeElement?.dataset?.kind;
+  $("list").replaceChildren(...[...kinds].map(([kind, stems]) => {
+    const li = document.createElement("li"), text = document.createElement("span"), b = document.createElement("button");
+    li.innerHTML = icon(stems[0].type, stems[0].color);
+    text.textContent = `${stems.length} × ${label(stems[0])}`;
+    Object.assign(b, { type: "button", className: "step", textContent: "−" });
+    b.dataset.kind = kind;
+    b.setAttribute("aria-label", `Take out one ${label(stems[0]).toLowerCase()}`);
+    b.onclick = () => removeStem(stems.at(-1).id);
+    const plus = Object.assign(document.createElement("button"), { type: "button", className: "step", textContent: "+" });
+    plus.dataset.kind = kind + "+";
+    plus.setAttribute("aria-label", `Add one more ${label(stems[0]).toLowerCase()}`);
+    plus.disabled = isExtra(stems[0]) ? extras >= MOST_EXTRAS : flowers >= MOST_FLOWERS;
+    plus.onclick = () => addStem(stems[0].type, stems[0].color);
+    li.append(text, b, plus);
+    return li;
+  }));
+  if (focused) document.querySelector(`[data-kind="${focused}"]`)?.focus();
+  $("undo").disabled = !history.length;
+  $("fuller").disabled = !design.stems.length || ((!flowers || flowers >= MOST_FLOWERS) && (!extras || extras >= MOST_EXTRAS));
+  for (const id of ["mix", "clear", "share", "preview", "save", "bloom"]) $(id).disabled = !design.stems.length;
+  if ($("note").value !== design.note) $("note").value = design.note;
+  if ($("from").value !== design.from) $("from").value = design.from;
+  $("linkBox").hidden = true;
+}
+
+const shuffle = list => { for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; } return list; };
+const any = list => list[Math.floor(Math.random() * list.length)];
+
+// Color families that look good together: [flowers, extras, papers, ribbons, backgrounds]
+const MOODS = [
+  ["rose1 peony0 tulip0 carnation0 peony1 daisy0", "wax0 astilbe0 eucalyptus0 scabiosa0", [0, 3, 4], [0, 2], [0, 1, 5]],
+  ["sunflower0 marigold0 daisy0 rose2 marigold1 tulip2", "delphinium0 eucalyptus0 orchid0", [0, 1, 5], [0, 4, 3], [0, 5]],
+  ["rose0 peony3 carnation1 rose3 tulip4", "eucalyptus0 astilbe0 wax1", [1, 3], [1, 0], [1, 2, 3]],
+  ["tulip3 carnation3 peony2 rose3 daisy0", "scabiosa0 delphinium0 astilbe0", [2, 3, 0], [0, 3], [3, 4, 5]],
+  ["rose2 rose4 marigold0 peony1 sunflower1 rose3", "orchid0 eucalyptus0 scabiosa0", [1, 2, 5], [2, 0], [0, 4, 5]],
+  ["lily0 lily1 hydrangea2 anemone0 rose1 peony1", "lavender0 breath0 eucalyptus0", [0, 2, 3], [0, 3], [1, 3, 5]],
+  ["lotus0 lotus1 hydrangea1 peony1 tulip4", "breath0 eucalyptus0 lavender0", [0, 3, 5], [0, 4], [0, 5, 1]],
+  ["hibiscus0 hibiscus2 hibiscus3 marigold0 lily2 sunflower0", "orchid0 eucalyptus0 breath0", [0, 1, 5], [4, 0], [0, 5]],
+  ["anemone1 anemone3 anemone2 hydrangea0 daisy0 rose0", "delphinium0 breath0 lavender0", [3, 1, 0], [3, 1], [3, 2]],
+];
+$("surprise").onclick = () => change(d => {
+  const [flowers, extras, papers, ribbons, backs] = any(MOODS), read = (s, n) => Array.from({ length: n }, () => any(s.split(" "))).map(c => item(c.slice(0, -1), +c.slice(-1)));
+  d.stems = [...read(flowers, 24 + Math.floor(Math.random() * 17)), ...read(extras, 10 + Math.floor(Math.random() * 9))];
+  d.paper = any(papers); d.ribbon = any(ribbons); d.backdrop = any(backs);
+}, "A new bouquet. Undo brings the last one back.");
+// Adds up to six more flowers and two extras from the kinds already in the bouquet
+$("fuller").onclick = () => {
+  const more = (list, limit, count) => Array.from({ length: Math.min(count, limit - list.length) }, () => any(list)).filter(Boolean).map(s => item(s.type, s.color));
+  const flowers = more(flowersIn(design), MOST_FLOWERS, 6), extras = more(extrasIn(design), MOST_EXTRAS, 2);
+  change(d => d.stems.push(...flowers, ...extras), `${flowers.length + extras.length} more added.`);
+};
+$("mix").onclick = () => change(d => shuffle(d.stems), "Rearranged.");
+$("clear").onclick = () => change(d => { d.stems = []; }, "All clear. Undo brings it back.");
+$("undo").onclick = () => { design = { ...history.pop(), note: design.note, from: design.from }; refresh(); say("Undone."); };
+$("bloom").onclick = $("cardBloom").onclick = bloomAgain;
+for (const key of ["note", "from"]) $(key).oninput = () => { design[key] = $(key).value; $("linkBox").hidden = true; remember(); };
+
+$("share").onclick = async () => {
+  const link = toLink(design), box = $("linkBox");
+  box.value = link;
+  box.hidden = false;
+  const local = location.protocol === "file:" ? " It only opens on this computer until you put the page online." : "";
+  try { await navigator.clipboard.writeText(link); say("Link copied." + local); }
+  catch { box.focus(); box.select(); say("Copy the link above to share it." + local); }
+};
+
+$("save").onclick = () => {
+  const picture = document.createElement("canvas"), c = picture.getContext("2d");
+  renderer.shadowMap.needsUpdate = true;
+  renderer.render(scene, camera);
+  picture.width = canvas.width; picture.height = canvas.height;
+  const back = new THREE.Color(BACKDROPS[design.backdrop][1]), w = picture.width, h = picture.height;
+  const g = c.createRadialGradient(w / 2, h * 0.38, 0, w / 2, h * 0.38, Math.hypot(w, h) * 0.5);
+  g.addColorStop(1, "#" + back.getHexString());
+  g.addColorStop(0, "#" + back.lerp(new THREE.Color("#fff"), 0.45).getHexString());
+  c.fillStyle = g; c.fillRect(0, 0, w, h);
+  c.drawImage(canvas, 0, 0);
+  picture.toBlob(blob => {
+    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: "my-bouquet.png" });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    say("Picture saved.");
+  });
+};
+
+// =============== 12. THE GIFT: what people see when they open a link ===============
+
+let previewing = false;
+function showGift(on) {
+  document.body.classList.toggle("gift", on);
+  $("card").hidden = !on;
+  $("cardNote").textContent = design.note;
+  $("cardFrom").textContent = design.from ? `From ${design.from}` : "";
+  $("makeOwn").textContent = previewing ? "Back to editing" : "Make your own";
+  document.title = on ? "A bouquet for you" : "Bouquet builder";
+  scrollTo(0, 0);
+  if (on) bloomAgain();
+}
+$("preview").onclick = () => { previewing = true; showGift(true); };
+$("makeOwn").onclick = () => {
+  if (!previewing) {                        // keep the flowers, start a fresh note
+    window.history.replaceState(null, "", location.pathname + location.search);
+    design = { ...design, note: "", from: "" };
+  }
+  previewing = false;
+  showGift(false);
+  refresh();
+};
+
+function open() {
+  const gift = location.hash.startsWith("#b=") && fromLink(location.hash);
+  previewing = false;
+  if (gift) design = gift;
+  else if (!ready) design = recall() ?? design;
+  drawBouquet();
+  drawPanel();
+  if (location.hash.startsWith("#b=") && !gift) say("That link was incomplete, so here's your own bouquet instead.");
+  showGift(Boolean(gift));
+  bloomAgain();
+  ready = true;
+}
+addEventListener("hashchange", open);
+
+// =============== 13. CAMERA, DRAGGING AND ANIMATION ===============
+
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let turn = 0, turnGoal = 0, grab = null, zoom = 13;
+
+canvas.addEventListener("pointerdown", e => { grab = { x: e.clientX, y: e.clientY, last: e.clientX, moved: false }; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener("pointermove", e => {
+  if (!grab) return;
+  if (Math.hypot(e.clientX - grab.x, e.clientY - grab.y) > 6) grab.moved = true;
+  if (grab.moved) turnGoal += (e.clientX - grab.last) * 0.009;
+  grab.last = e.clientX;
+});
+canvas.addEventListener("pointerup", e => {
+  if (grab && !grab.moved && !document.body.classList.contains("gift")) {
+    const box = canvas.getBoundingClientRect(), ray = new THREE.Raycaster(), hit = V();
+    ray.setFromCamera(new THREE.Vector2((e.clientX - box.left) / box.width * 2 - 1, 1 - (e.clientY - box.top) / box.height * 2), camera);
+    let nearest = null, near = Infinity;
+    for (const { id, room } of blooms) {
+      if (!room) continue;
+      const ball = room.clone().applyMatrix4(bouquet.matrixWorld);
+      if (ray.ray.intersectSphere(ball, hit) && hit.distanceTo(camera.position) < near) { near = hit.distanceTo(camera.position); nearest = id; }
+    }
+    if (nearest) removeStem(nearest);
+  }
+  grab = null;
+});
+canvas.addEventListener("pointercancel", () => { grab = null; });
+
+function aimCamera(delta) {
+  const w = stage.clientWidth, h = stage.clientHeight, aspect = w / h, gift = document.body.classList.contains("gift"), tall = aspect < 1;
+  const goal = lerp(11.2, 13.2, Math.min(flowersIn(design).length / 18, 1)) * Math.max(1, 0.8 / aspect) * (gift && tall ? 1.15 : 1) * (1 + (spread - 1) * 0.45);
+  zoom = still ? goal : THREE.MathUtils.damp(zoom, goal, 5, delta);
+  const target = V(0, (2.2 * spread + GROUND) / 2 + 0.12, 0);
+  camera.aspect = aspect;
+  camera.position.copy(target).addScaledVector(V(0, 0.36, 0.93).normalize(), zoom);
+  camera.lookAt(target);
+  const x = gift && !tall ? 0.17 : 0, y = gift && tall ? -0.2 : 0;   // make room for the card
+  camera.setViewOffset(w, h, -x * w, -y * h, w, h);
+}
+
+new ResizeObserver(() => renderer.setSize(stage.clientWidth, stage.clientHeight)).observe(stage);
+
+open();
+$("loading").remove();
+stage.prepend(canvas);
+
+const clock = new THREE.Clock();
+let frames = 0, slow = 0;
+renderer.shadowMap.autoUpdate = false;
+renderer.setAnimationLoop(() => {
+  const delta = Math.min(clock.getDelta(), 0.1);
+  time += delta;
+  // Keep big bouquets smooth: redraw shadows less often, and draw fewer pixels on slower devices
+  if (frames % (design.stems.length > 35 ? 3 : 1) === 0) renderer.shadowMap.needsUpdate = true;
+  slow = frames > 20 && delta > 0.04 ? slow + 1 : Math.max(0, slow - 1);
+  if (slow > 30 && renderer.getPixelRatio() > 1) renderer.setPixelRatio(1);
+  if (frames++ === 2) bloomAgain();         // start once the first frames have loaded
+  for (const { id, petals, center } of blooms) {
+    const k = still ? 1 : THREE.MathUtils.clamp((time - born.get(id)) / SETTINGS.bloomSeconds, 0, 1), eased = k * k * (3 - 2 * k);
+    petals.forEach(p => { p.morphTargetInfluences[0] = 1 - eased; });
+    center.scale.set(lerp(0.3, 1, eased), lerp(0.75, 1, eased), lerp(0.3, 1, eased));
+  }
+  turn = THREE.MathUtils.damp(turn, turnGoal, 8, delta);
+  bouquet.rotation.y = turn + (still ? 0 : Math.sin(time * 0.25) * 0.08);
+  aimCamera(delta);
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
